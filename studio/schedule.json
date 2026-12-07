@@ -1,0 +1,997 @@
+{
+  "channel": {
+    "id": "UCzLFJDQ5Dj5JI7cGbm5NWwQ",
+    "name": "Folded Systems",
+    "forbidden_ids": [
+      "UCwkuMguQsV0_FhpDhSBhiIw"
+    ]
+  },
+  "cadence_rules": {
+    "warmup_weeks": 3,
+    "warmup_video_count": 4,
+    "scale_videos_per_week": 2,
+    "timezone_primary": "America/New_York",
+    "timezone_local": "Asia/Ho_Chi_Minh",
+    "dst_switch_utc": "2027-03-14T07:00:00Z"
+  },
+  "series": [
+    {
+      "id": "s1",
+      "title": "Series 1: Hydraulic Wonders",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "weeks": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "episode_ids": [
+        "s1e01-roman-aqueduct",
+        "s1e02-panama-canal",
+        "s1e03-dutch-polders",
+        "s1e04-venice-lagoon",
+        "s1e05-persian-qanat",
+        "s1e06-angkor-hydraulic"
+      ]
+    },
+    {
+      "id": "s2",
+      "title": "Series 2: Global Arteries",
+      "playlist_name": "Series 2: Global Arteries",
+      "weeks": [
+        5,
+        6,
+        7
+      ],
+      "episode_ids": [
+        "s2e01-tokyo-rail-hub",
+        "s2e02-rotterdam-port",
+        "s2e03-harbor-tidal-barrier",
+        "s2e04-alpine-base-tunnel",
+        "s2e05-london-underground",
+        "s2e06-hub-spoke-airport"
+      ]
+    },
+    {
+      "id": "s3",
+      "title": "Series 3: Urban Blueprints",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "weeks": [
+        8,
+        9,
+        10
+      ],
+      "episode_ids": [
+        "s3e01-barcelona-superblocks",
+        "s3e02-amsterdam-bike-grid",
+        "s3e03-rome-sewer-grid",
+        "s3e04-london-1666-rebuild",
+        "s3e05-paris-haussmann-underground",
+        "s3e06-tokyo-flood-cathedral"
+      ]
+    },
+    {
+      "id": "s4",
+      "title": "Series 4: Hidden Machines",
+      "playlist_name": "Series 4: Hidden Machines",
+      "weeks": [
+        11,
+        12,
+        13
+      ],
+      "episode_ids": [
+        "s4e01-medieval-watermill-factory",
+        "s4e02-power-grid-balancing",
+        "s4e03-suspension-bridge-physics",
+        "s4e04-district-heating-nordic",
+        "s4e05-skyscraper-wind-earthquakes",
+        "s4e06-city-water-cycle"
+      ]
+    }
+  ],
+  "episodes": [
+    {
+      "id": "s1e01-roman-aqueduct",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 1,
+      "week": 1,
+      "phase": "warmup",
+      "title": "How Roman Aqueducts Moved Millions of Liters Without a Single Pump",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "3-tier Pont du Gard limestone arch bridge with continuous opus signinum specus flow ribbon",
+        "Circular Castellum Divisorium basin with animated water disc, 3 tiered sluice gates & 3 diverging lead-pipe channels",
+        "Roman Chorobates surveyor beam & Nimes civic fountain with animated paper water jets"
+      ],
+      "next_episode_id": "s1e02-panama-canal",
+      "publish_main": {
+        "vn_local": "2026-12-10T23:00:00+07:00",
+        "ny_local": "2026-12-10T11:00:00-05:00",
+        "utc": "2026-12-10T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2026-12-11T23:30:00+07:00",
+        "ny_local": "2026-12-11T11:30:00-05:00",
+        "utc": "2026-12-11T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2026-12-13T23:30:00+07:00",
+        "ny_local": "2026-12-13T11:30:00-05:00",
+        "utc": "2026-12-13T16:30:00Z"
+      },
+      "status": "scheduled",
+      "uploads": {
+        "main": {
+          "video_id": "AXRdAAckoR8",
+          "video_url": "https://youtu.be/AXRdAAckoR8",
+          "scheduled_at": "2026-12-10T23:00:00+07:00",
+          "uploaded_at": "2026-12-07T21:46:21Z"
+        },
+        "short01": {
+          "video_id": "SGM4DcmwYD8",
+          "video_url": "https://youtube.com/shorts/SGM4DcmwYD8",
+          "scheduled_at": "2026-12-11T23:30:00+07:00",
+          "uploaded_at": "2026-12-07T21:47:12Z"
+        },
+        "short02": {
+          "video_id": "Mp6gSkuCH_Y",
+          "video_url": "https://youtube.com/shorts/Mp6gSkuCH_Y",
+          "scheduled_at": "2026-12-13T23:30:00+07:00",
+          "uploaded_at": "2026-12-07T21:47:52Z"
+        }
+      }
+    },
+    {
+      "id": "s1e02-panama-canal",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 2,
+      "week": 2,
+      "phase": "warmup",
+      "title": "How the Panama Canal Lifts Massive Ships Over a Mountain Range",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "3-stepped Miraflores/Gatun mitered canal lock chambers filling & draining purely by Gatun Lake gravity culverts",
+        "Twin electric rack-and-pinion mule locomotives towing a container barge up 26 meters of elevation",
+        "Spillway crest gates & hydro-balance cross-section linking Pacific, Continental Divide & Atlantic water levels"
+      ],
+      "next_episode_id": "s1e03-dutch-polders",
+      "publish_main": {
+        "vn_local": "2026-12-15T23:00:00+07:00",
+        "ny_local": "2026-12-15T11:00:00-05:00",
+        "utc": "2026-12-15T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2026-12-16T23:30:00+07:00",
+        "ny_local": "2026-12-16T11:30:00-05:00",
+        "utc": "2026-12-16T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2026-12-17T23:30:00+07:00",
+        "ny_local": "2026-12-17T11:30:00-05:00",
+        "utc": "2026-12-17T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s1e03-dutch-polders",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 3,
+      "week": 2,
+      "phase": "warmup",
+      "title": "How the Dutch Built a Country Below Sea Level",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "3-stage boezem drainage cascade with rotating octagonal polder windmills & tilted Archimedes screw lifts",
+        "Cross-section clay-core sea dike with storm surge sluice gates & emergency breach bulkhead",
+        "Sub-sea-level grid of rectangular polder ditches & pumping station keeping reclaimed land dry"
+      ],
+      "next_episode_id": "s1e04-venice-lagoon",
+      "publish_main": {
+        "vn_local": "2026-12-19T22:00:00+07:00",
+        "ny_local": "2026-12-19T10:00:00-05:00",
+        "utc": "2026-12-19T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2026-12-20T23:30:00+07:00",
+        "ny_local": "2026-12-20T11:30:00-05:00",
+        "utc": "2026-12-20T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2026-12-21T23:30:00+07:00",
+        "ny_local": "2026-12-21T11:30:00-05:00",
+        "utc": "2026-12-21T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s1e04-venice-lagoon",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 4,
+      "week": 3,
+      "phase": "warmup",
+      "title": "Why Venice Doesn't Sink — Inside the Lagoon's Hidden Engineering",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Cutaway Adriatic mudbank exposing petrified alder & oak piles driven down to compressed clay",
+        "Venetian campo rainwater cistern filtering rain through sand trenches into a central stone wellhead",
+        "MOSE mobile seabed flood barriers & Arsenale assembly-line slipway moving barges through lagoon gates"
+      ],
+      "next_episode_id": "s1e05-persian-qanat",
+      "publish_main": {
+        "vn_local": "2026-12-26T22:00:00+07:00",
+        "ny_local": "2026-12-26T10:00:00-05:00",
+        "utc": "2026-12-26T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2026-12-27T23:30:00+07:00",
+        "ny_local": "2026-12-27T11:30:00-05:00",
+        "utc": "2026-12-27T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2026-12-28T23:30:00+07:00",
+        "ny_local": "2026-12-28T11:30:00-05:00",
+        "utc": "2026-12-28T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s1e05-persian-qanat",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 5,
+      "week": 4,
+      "phase": "scale",
+      "title": "The 3,000-Year-Old Underground Water Grid Under a Desert",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Desert mountain cutaway revealing deep mother well tapping alluvial aquifer above an arid plain",
+        "Gravity-graded underground gallery with vertical maintenance shafts avoiding surface evaporation",
+        "Oasis water-clock (fenjaan) & stone distribution weir splitting flow evenly across terraced orchards"
+      ],
+      "next_episode_id": "s1e06-angkor-hydraulic",
+      "publish_main": {
+        "vn_local": "2026-12-29T23:00:00+07:00",
+        "ny_local": "2026-12-29T11:00:00-05:00",
+        "utc": "2026-12-29T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2026-12-30T23:30:00+07:00",
+        "ny_local": "2026-12-30T11:30:00-05:00",
+        "utc": "2026-12-30T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2026-12-31T23:30:00+07:00",
+        "ny_local": "2026-12-31T11:30:00-05:00",
+        "utc": "2026-12-31T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s1e06-angkor-hydraulic",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 6,
+      "week": 4,
+      "phase": "scale",
+      "title": "How Angkor's Hydraulic Grid Fed 750,000 People Year-Round",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Monumental rectangular baray reservoirs storing monsoon peak surges above sandstone temple plains",
+        "Laterite spillways, radial canals & overflow weirs balancing monsoon floods vs dry-season irrigation",
+        "Subsurface sand-foundation saturation loop stabilizing sandstone towers against subsidence"
+      ],
+      "next_episode_id": "s2e01-tokyo-rail-hub",
+      "publish_main": {
+        "vn_local": "2027-01-02T22:00:00+07:00",
+        "ny_local": "2027-01-02T10:00:00-05:00",
+        "utc": "2027-01-02T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-01-03T23:30:00+07:00",
+        "ny_local": "2027-01-03T11:30:00-05:00",
+        "utc": "2027-01-03T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-01-04T23:30:00+07:00",
+        "ny_local": "2027-01-04T11:30:00-05:00",
+        "utc": "2027-01-04T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s2e01-tokyo-rail-hub",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 7,
+      "week": 5,
+      "phase": "scale",
+      "title": "How Tokyo's Rail Hub Moves 3.5 Million People Without Colliding",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "3-level grade-separated terminal viaduct keeping Shinkansen, commuter & metro lines conflict-free",
+        "Synchronized 90-second headway moving-block train spacing with animated switch turnouts",
+        "Multi-tiered pedestrian concourse bridges & color-coded commuter flow arrows"
+      ],
+      "next_episode_id": "s2e02-rotterdam-port",
+      "publish_main": {
+        "vn_local": "2027-01-05T23:00:00+07:00",
+        "ny_local": "2027-01-05T11:00:00-05:00",
+        "utc": "2027-01-05T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-01-06T23:30:00+07:00",
+        "ny_local": "2027-01-06T11:30:00-05:00",
+        "utc": "2027-01-06T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-01-07T23:30:00+07:00",
+        "ny_local": "2027-01-07T11:30:00-05:00",
+        "utc": "2027-01-07T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s2e02-rotterdam-port",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 8,
+      "week": 5,
+      "phase": "scale",
+      "title": "How an Automated Mega-Port Moves 10,000 Containers by Dawn",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Synchronized deep-water gantry cranes (trolley + spreader hoist) unloading color-coded containers",
+        "Driverless AGV grid routing boxes by manifest code to rail, truck & inland river barges",
+        "Automated stacking yard cranes & tidal deep-berth quay wall managing 24/7 throughput"
+      ],
+      "next_episode_id": "s2e03-harbor-tidal-barrier",
+      "publish_main": {
+        "vn_local": "2027-01-09T22:00:00+07:00",
+        "ny_local": "2027-01-09T10:00:00-05:00",
+        "utc": "2027-01-09T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-01-10T23:30:00+07:00",
+        "ny_local": "2027-01-10T11:30:00-05:00",
+        "utc": "2027-01-10T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-01-11T23:30:00+07:00",
+        "ny_local": "2027-01-11T11:30:00-05:00",
+        "utc": "2027-01-11T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s2e03-harbor-tidal-barrier",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 9,
+      "week": 6,
+      "phase": "scale",
+      "title": "How Giant Storm Surge Barriers Save Whole Cities from Flooding",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Twin curved Maeslant-style floating sector gates pivoting out from dry docks to seal the harbor channel",
+        "Counterweighted bascule road-and-rail drawbridge lifting synchronously with shipping lock traffic",
+        "Ballast flood-sinking valves & storm-surge height gauge driving automated barrier closure"
+      ],
+      "next_episode_id": "s2e04-alpine-base-tunnel",
+      "publish_main": {
+        "vn_local": "2027-01-12T23:00:00+07:00",
+        "ny_local": "2027-01-12T11:00:00-05:00",
+        "utc": "2027-01-12T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-01-13T23:30:00+07:00",
+        "ny_local": "2027-01-13T11:30:00-05:00",
+        "utc": "2027-01-13T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-01-14T23:30:00+07:00",
+        "ny_local": "2027-01-14T11:30:00-05:00",
+        "utc": "2027-01-14T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s2e04-alpine-base-tunnel",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 10,
+      "week": 6,
+      "phase": "scale",
+      "title": "How Engineers Carve High-Speed Rail Tunnels Under the Alps",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Deep mountain cutaway comparing steep spiral summit railway vs flat 57-km base bore",
+        "Twin-tube tunnel boring machine (TBM) shield advancing through fault zones with cross-passages",
+        "Ventilation shafts, piston-effect air pressure relief & high-speed freight/passenger passing loops"
+      ],
+      "next_episode_id": "s2e05-london-underground",
+      "publish_main": {
+        "vn_local": "2027-01-16T22:00:00+07:00",
+        "ny_local": "2027-01-16T10:00:00-05:00",
+        "utc": "2027-01-16T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-01-17T23:30:00+07:00",
+        "ny_local": "2027-01-17T11:30:00-05:00",
+        "utc": "2027-01-17T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-01-18T23:30:00+07:00",
+        "ny_local": "2027-01-18T11:30:00-05:00",
+        "utc": "2027-01-18T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s2e05-london-underground",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 11,
+      "week": 7,
+      "phase": "scale",
+      "title": "How the London Underground Keeps 5 Million Daily Riders Moving",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Cut-and-cover Victorian brick arches vs deep cast-iron tube tunnels threaded beneath London clay",
+        "Gravity-assisted station humps using downward acceleration and upward braking ramps to save energy",
+        "Cross-river escalator shafts, ventilation fans & signaling block loops keeping deep lines synchronized"
+      ],
+      "next_episode_id": "s2e06-hub-spoke-airport",
+      "publish_main": {
+        "vn_local": "2027-01-19T23:00:00+07:00",
+        "ny_local": "2027-01-19T11:00:00-05:00",
+        "utc": "2027-01-19T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-01-20T23:30:00+07:00",
+        "ny_local": "2027-01-20T11:30:00-05:00",
+        "utc": "2027-01-20T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-01-21T23:30:00+07:00",
+        "ny_local": "2027-01-21T11:30:00-05:00",
+        "utc": "2027-01-21T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s2e06-hub-spoke-airport",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 12,
+      "week": 7,
+      "phase": "scale",
+      "title": "How Mega-Airports Turn 1,000 Planes Around Every Single Day",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Parallel runway wave bank timing arrivals and departures into synchronized 90-minute connection waves",
+        "Under-terminal high-speed baggage tilt-tray sorter routing thousands of bags between concourses",
+        "45-minute apron turnaround choreography: refueling, catering, tug pushback & taxiway de-confliction"
+      ],
+      "next_episode_id": "s3e01-barcelona-superblocks",
+      "publish_main": {
+        "vn_local": "2027-01-23T22:00:00+07:00",
+        "ny_local": "2027-01-23T10:00:00-05:00",
+        "utc": "2027-01-23T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-01-24T23:30:00+07:00",
+        "ny_local": "2027-01-24T11:30:00-05:00",
+        "utc": "2027-01-24T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-01-25T23:30:00+07:00",
+        "ny_local": "2027-01-25T11:30:00-05:00",
+        "utc": "2027-01-25T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s3e01-barcelona-superblocks",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 13,
+      "week": 8,
+      "phase": "scale",
+      "title": "How Barcelona's Superblocks Reclaimed Streets From Traffic",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Cerda chamfered octagonal grid transforming 3x3 blocks into a single traffic-calmed superblock cell",
+        "Loop-only interior street geometry forcing through-traffic onto perimeter arterial avenues",
+        "Reclaimed intersection plazas shaded with trees, bike lanes, seating & local delivery bays"
+      ],
+      "next_episode_id": "s3e02-amsterdam-bike-grid",
+      "publish_main": {
+        "vn_local": "2027-01-26T23:00:00+07:00",
+        "ny_local": "2027-01-26T11:00:00-05:00",
+        "utc": "2027-01-26T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-01-27T23:30:00+07:00",
+        "ny_local": "2027-01-27T11:30:00-05:00",
+        "utc": "2027-01-27T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-01-28T23:30:00+07:00",
+        "ny_local": "2027-01-28T11:30:00-05:00",
+        "utc": "2027-01-28T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s3e02-amsterdam-bike-grid",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 14,
+      "week": 8,
+      "phase": "scale",
+      "title": "How Amsterdam Engineered Cities Around Bikes Instead of Cars",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Protected Dutch roundabout geometry separating cyclists, pedestrians, trams & turning cars by curb radius",
+        "Continuous green-wave signal timing & submerged canal-side multi-thousand bicycle parking garages",
+        "Modal-filter residential canals converting vehicle rat-runs into silent low-stress corridors"
+      ],
+      "next_episode_id": "s3e03-rome-sewer-grid",
+      "publish_main": {
+        "vn_local": "2027-01-30T22:00:00+07:00",
+        "ny_local": "2027-01-30T10:00:00-05:00",
+        "utc": "2027-01-30T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-01-31T23:30:00+07:00",
+        "ny_local": "2027-01-31T11:30:00-05:00",
+        "utc": "2027-01-31T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-02-01T23:30:00+07:00",
+        "ny_local": "2027-02-01T11:30:00-05:00",
+        "utc": "2027-02-01T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s3e03-rome-sewer-grid",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 15,
+      "week": 9,
+      "phase": "scale",
+      "title": "How Ancient Rome Flushed a City of One Million People",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "2-tier Roman urban plumbing linking elevated aqueduct fountains to constant greywater flushing",
+        "Barrel-vaulted Cloaca Maxima stone culvert draining marshy forums straight into the Tiber River",
+        "Tiber flood backflow gates & stepped inspection shafts maintaining continuous scour velocity"
+      ],
+      "next_episode_id": "s3e04-london-1666-rebuild",
+      "publish_main": {
+        "vn_local": "2027-02-02T23:00:00+07:00",
+        "ny_local": "2027-02-02T11:00:00-05:00",
+        "utc": "2027-02-02T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-02-03T23:30:00+07:00",
+        "ny_local": "2027-02-03T11:30:00-05:00",
+        "utc": "2027-02-03T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-02-04T23:30:00+07:00",
+        "ny_local": "2027-02-04T11:30:00-05:00",
+        "utc": "2027-02-04T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s3e04-london-1666-rebuild",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 16,
+      "week": 9,
+      "phase": "scale",
+      "title": "How the Great Fire of 1666 Redesigned London's Streets & Water",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Before/after street cross-section replacing overhanging timber alleys with brick party-wall firebreaks",
+        "Widened wharf setbacks with stone-lined conduits and hollowed-elm pressurized water mains",
+        "Standardized Rebuilding Act street widths & parish fire-engine/hook response stations"
+      ],
+      "next_episode_id": "s3e05-paris-haussmann-underground",
+      "publish_main": {
+        "vn_local": "2027-02-06T22:00:00+07:00",
+        "ny_local": "2027-02-06T10:00:00-05:00",
+        "utc": "2027-02-06T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-02-07T23:30:00+07:00",
+        "ny_local": "2027-02-07T11:30:00-05:00",
+        "utc": "2027-02-07T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-02-08T23:30:00+07:00",
+        "ny_local": "2027-02-08T11:30:00-05:00",
+        "utc": "2027-02-08T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s3e05-paris-haussmann-underground",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 17,
+      "week": 10,
+      "phase": "scale",
+      "title": "The Hidden Underground Machine Beneath Haussmann's Paris",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Street cutaway revealing twin water mains, walkable vaulted sewers, gas lines & pneumatic mail tubes",
+        "Gravity drainage slope from elevated reservoirs flushing boulevard storm runoff to the Seine",
+        "Diagonal star-junction boulevards aligned with railway termini and subterranean utility galleries"
+      ],
+      "next_episode_id": "s3e06-tokyo-flood-cathedral",
+      "publish_main": {
+        "vn_local": "2027-02-09T23:00:00+07:00",
+        "ny_local": "2027-02-09T11:00:00-05:00",
+        "utc": "2027-02-09T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-02-10T23:30:00+07:00",
+        "ny_local": "2027-02-10T11:30:00-05:00",
+        "utc": "2027-02-10T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-02-11T23:30:00+07:00",
+        "ny_local": "2027-02-11T11:30:00-05:00",
+        "utc": "2027-02-11T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s3e06-tokyo-flood-cathedral",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 18,
+      "week": 10,
+      "phase": "scale",
+      "title": "Inside Tokyo's Giant Underground Flood-Control Cathedral",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "5 giant vertical cylindrical drop shafts capturing overflowing urban rivers beneath Saitama suburbs",
+        "6.3-km deep bedrock collector tunnel feeding a 59-pillar underground pressure-balancing cathedral",
+        "Jet-engine-derived 14,000-hp turbine pumps discharging 200 tons/sec safely into the Edo River"
+      ],
+      "next_episode_id": "s4e01-medieval-watermill-factory",
+      "publish_main": {
+        "vn_local": "2027-02-13T22:00:00+07:00",
+        "ny_local": "2027-02-13T10:00:00-05:00",
+        "utc": "2027-02-13T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-02-14T23:30:00+07:00",
+        "ny_local": "2027-02-14T11:30:00-05:00",
+        "utc": "2027-02-14T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-02-15T23:30:00+07:00",
+        "ny_local": "2027-02-15T11:30:00-05:00",
+        "utc": "2027-02-15T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s4e01-medieval-watermill-factory",
+      "series_id": "s4",
+      "playlist_name": "Series 4: Hidden Machines",
+      "episode_index": 19,
+      "week": 11,
+      "phase": "scale",
+      "title": "How Medieval Watermills Powered an Early Industrial Revolution",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "River weir & sluice-gated mill race building hydraulic head onto overshot timber waterwheels",
+        "Wooden camshafts & lantern gears converting rotary torque into trip-hammers, saws & paper beaters",
+        "Synchronized workshop cascade sharing one diverted river channel across 4 industrial bays"
+      ],
+      "next_episode_id": "s4e02-power-grid-balancing",
+      "publish_main": {
+        "vn_local": "2027-02-16T23:00:00+07:00",
+        "ny_local": "2027-02-16T11:00:00-05:00",
+        "utc": "2027-02-16T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-02-17T23:30:00+07:00",
+        "ny_local": "2027-02-17T11:30:00-05:00",
+        "utc": "2027-02-17T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-02-18T23:30:00+07:00",
+        "ny_local": "2027-02-18T11:30:00-05:00",
+        "utc": "2027-02-18T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s4e02-power-grid-balancing",
+      "series_id": "s4",
+      "playlist_name": "Series 4: Hidden Machines",
+      "episode_index": 20,
+      "week": 11,
+      "phase": "scale",
+      "title": "How the Power Grid Balances Supply and Demand Every Second",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Live 50/60Hz frequency balance linking baseload plants, wind/solar arrays & city evening demand spikes",
+        "Pumped-hydro mountain reservoir & grid battery banks absorbing midday surplus and releasing fast reserve",
+        "Step-up/step-down substation transformers & transmission corridors preventing cascading blackouts"
+      ],
+      "next_episode_id": "s4e03-suspension-bridge-physics",
+      "publish_main": {
+        "vn_local": "2027-02-20T22:00:00+07:00",
+        "ny_local": "2027-02-20T10:00:00-05:00",
+        "utc": "2027-02-20T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-02-21T23:30:00+07:00",
+        "ny_local": "2027-02-21T11:30:00-05:00",
+        "utc": "2027-02-21T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-02-22T23:30:00+07:00",
+        "ny_local": "2027-02-22T11:30:00-05:00",
+        "utc": "2027-02-22T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s4e03-suspension-bridge-physics",
+      "series_id": "s4",
+      "playlist_name": "Series 4: Hidden Machines",
+      "episode_index": 21,
+      "week": 12,
+      "phase": "scale",
+      "title": "How Suspension Bridges Hold Up Millions of Tons in High Winds",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Force-flow diagram showing deck dead-load pulling parabolic main cables into deep bedrock anchorages",
+        "Aerodynamic box-girder deck profile & slotted wind vents neutralizing vortex-shedding resonance",
+        "Vertical suspender cables & tall compression towers flexing smoothly under thermal & traffic loads"
+      ],
+      "next_episode_id": "s4e04-district-heating-nordic",
+      "publish_main": {
+        "vn_local": "2027-02-23T23:00:00+07:00",
+        "ny_local": "2027-02-23T11:00:00-05:00",
+        "utc": "2027-02-23T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-02-24T23:30:00+07:00",
+        "ny_local": "2027-02-24T11:30:00-05:00",
+        "utc": "2027-02-24T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-02-25T23:30:00+07:00",
+        "ny_local": "2027-02-25T11:30:00-05:00",
+        "utc": "2027-02-25T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s4e04-district-heating-nordic",
+      "series_id": "s4",
+      "playlist_name": "Series 4: Hidden Machines",
+      "episode_index": 22,
+      "week": 12,
+      "phase": "scale",
+      "title": "How Nordic Cities Heat Entire Neighborhoods From One Pipe Grid",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Combined heat-and-power plant feeding insulated twin supply & return hot-water street mains",
+        "Gigantic stratified hot-water thermal battery tower buffering winter morning heating peaks",
+        "Sub-street heat exchanger loops distributing warmth directly to blocks without building boilers"
+      ],
+      "next_episode_id": "s4e05-skyscraper-wind-earthquakes",
+      "publish_main": {
+        "vn_local": "2027-02-27T22:00:00+07:00",
+        "ny_local": "2027-02-27T10:00:00-05:00",
+        "utc": "2027-02-27T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-02-28T23:30:00+07:00",
+        "ny_local": "2027-02-28T11:30:00-05:00",
+        "utc": "2027-02-28T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-03-01T23:30:00+07:00",
+        "ny_local": "2027-03-01T11:30:00-05:00",
+        "utc": "2027-03-01T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s4e05-skyscraper-wind-earthquakes",
+      "series_id": "s4",
+      "playlist_name": "Series 4: Hidden Machines",
+      "episode_index": 23,
+      "week": 13,
+      "phase": "scale",
+      "title": "How Supertall Skyscrapers Survive Earthquakes and Typhoon Winds",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Sectioned supertall core revealing a 660-ton suspended tuned mass damper swinging out-of-phase",
+        "Base-isolation elastomeric bearings decoupling bedrock shear waves from upper structural frames",
+        "Setback spiral facade corners & perforated wind floors breaking up Karman vortex shedding"
+      ],
+      "next_episode_id": "s4e06-city-water-cycle",
+      "publish_main": {
+        "vn_local": "2027-03-02T23:00:00+07:00",
+        "ny_local": "2027-03-02T11:00:00-05:00",
+        "utc": "2027-03-02T16:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-03-03T23:30:00+07:00",
+        "ny_local": "2027-03-03T11:30:00-05:00",
+        "utc": "2027-03-03T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-03-04T23:30:00+07:00",
+        "ny_local": "2027-03-04T11:30:00-05:00",
+        "utc": "2027-03-04T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    },
+    {
+      "id": "s4e06-city-water-cycle",
+      "series_id": "s4",
+      "playlist_name": "Series 4: Hidden Machines",
+      "episode_index": 24,
+      "week": 13,
+      "phase": "scale",
+      "title": "Where Every Drop Goes — The Hidden Water Loop of a Modern City",
+      "pack": "studio/packs/systems-pack.js",
+      "hero_mechanics": [
+        "Watershed intake reservoir, rapid sand/carbon treatment basins & elevated pressure towers",
+        "Gravity-pressurized street grid delivering tap water vs deep gravity sanitary/stormwater sewers",
+        "Biological aeration & UV reclamation plant returning purified water downstream into the river loop"
+      ],
+      "next_episode_id": null,
+      "publish_main": {
+        "vn_local": "2027-03-06T22:00:00+07:00",
+        "ny_local": "2027-03-06T10:00:00-05:00",
+        "utc": "2027-03-06T15:00:00Z"
+      },
+      "publish_short01": {
+        "vn_local": "2027-03-07T23:30:00+07:00",
+        "ny_local": "2027-03-07T11:30:00-05:00",
+        "utc": "2027-03-07T16:30:00Z"
+      },
+      "publish_short02": {
+        "vn_local": "2027-03-08T23:30:00+07:00",
+        "ny_local": "2027-03-08T11:30:00-05:00",
+        "utc": "2027-03-08T16:30:00Z"
+      },
+      "status": "planned",
+      "uploads": {
+        "main": null,
+        "short01": null,
+        "short02": null
+      }
+    }
+  ]
+}

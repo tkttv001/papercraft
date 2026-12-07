@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -95,9 +96,10 @@ def _create_package_fixture(root: Path) -> Path:
 
 
 class _FakeLocator:
-    def __init__(self, visible: bool = False, count_val: int = 0) -> None:
+    def __init__(self, visible: bool = False, count_val: int = 0, value: str = "") -> None:
         self._visible = visible
         self._count = count_val
+        self._value = value
         self.first = self
         self.last = self
 
@@ -113,6 +115,9 @@ class _FakeLocator:
     def locator(self, *_args, **_kwargs):
         return self
 
+    def all(self) -> list[_FakeLocator]:
+        return [self] if self._visible else []
+
     def is_visible(self, **_kwargs) -> bool:
         return self._visible
 
@@ -124,6 +129,15 @@ class _FakeLocator:
 
     def click(self, **_kwargs) -> None:
         return None
+
+    def fill(self, val: str, **_kwargs) -> None:
+        self._value = val
+
+    def press(self, *_args, **_kwargs) -> None:
+        return None
+
+    def input_value(self, **_kwargs) -> str:
+        return self._value
 
     def inner_text(self, **_kwargs) -> str:
         return ""
@@ -139,6 +153,7 @@ class _FakePage:
         challenge_text: bool = False,
         studio_controls: bool = True,
         upload_surface: bool = True,
+        channel_name: str = upload_youtube.DEFAULT_TARGET_CHANNEL_NAME,
     ) -> None:
         self.url = url
         self._visible = visible_selectors or set()
@@ -146,6 +161,7 @@ class _FakePage:
         self._challenge_text = challenge_text
         self._studio_controls = studio_controls
         self._upload_surface = upload_surface
+        self._channel_name = channel_name
         self.closed = False
         self.navigated_urls: list[str] = []
 
@@ -153,6 +169,9 @@ class _FakePage:
         self.navigated_urls.append(url)
 
     def wait_for_timeout(self, _ms: int) -> None:
+        return None
+
+    def wait_for_load_state(self, *_args, **_kwargs) -> None:
         return None
 
     def screenshot(self, path: str, **_kwargs) -> None:
@@ -177,7 +196,9 @@ class _FakePage:
     def get_by_text(self, *_args, **_kwargs) -> _FakeLocator:
         return _FakeLocator(visible=False)
 
-    def evaluate(self, script: str, *args) -> bool:
+    def evaluate(self, script: str, *args) -> object:
+        if "#entity-name" in script:
+            return {"name": self._channel_name, "ytcfgId": None}
         if any("verify" in str(a) or "xác minh" in str(a) for a in args):
             return self._challenge_text
         if "ytcp-entity-page" in script:
@@ -568,9 +589,10 @@ class TestCLIAndStudioVerificationMocked(unittest.TestCase):
             job = upload_youtube.UploadJob(video_path=vid, title="Mock Dry Run")
 
             fake_page = _FakePage(
-                "https://studio.youtube.com/channel/UCmock",
+                f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}",
                 studio_controls=True,
                 upload_surface=True,
+                channel_name=upload_youtube.DEFAULT_TARGET_CHANNEL_NAME,
             )
             fake_ctx = _FakeContext(fake_page)
             fake_browser = _FakeBrowser(fake_ctx)
@@ -605,6 +627,10 @@ class TestCLIAndStudioVerificationMocked(unittest.TestCase):
             self.assertEqual(result["status"], "dry_run_ok")
             self.assertTrue(result["dry_run"])
             self.assertEqual(result["auth_status"], "ready")
+            self.assertEqual(result["active_channel_id"], upload_youtube.DEFAULT_TARGET_CHANNEL_ID)
+            self.assertEqual(result["active_channel_name"], upload_youtube.DEFAULT_TARGET_CHANNEL_NAME)
+            self.assertTrue(result["channel_verified"])
+            self.assertTrue(result["channel_guard"]["guard_verified"])
             self.assertTrue(result["upload_surface_detected"])
             self.assertTrue(result["upload_surface_ready"])
             self.assertTrue(result["video_exists"])
@@ -627,6 +653,438 @@ class TestCLIAndStudioVerificationMocked(unittest.TestCase):
                 shot.parent.rmdir()
             except OSError:
                 pass
+
+
+class TestChannelGuardBilingualScheduleAndPlaylist(unittest.TestCase):
+    def test_verify_channel_guard_hard_blocks_forbidden_and_mismatches(self) -> None:
+        self.assertTrue(issubclass(upload_youtube.ChannelGuardError, upload_youtube.NonRetryableUploadError))
+
+        # Blocks forbidden channel UCwkuMguQsV0_FhpDhSBhiIw
+        with self.assertRaises(upload_youtube.ChannelGuardError):
+            upload_youtube.verify_channel_guard(
+                active_channel_id="UCwkuMguQsV0_FhpDhSBhiIw",
+                active_channel_name="Folded Systems",
+                target_channel_id=None,
+                target_channel_name=None,
+            )
+
+        # Blocks missing/empty channel_id
+        for bad_id in (None, "", "   "):
+            with self.assertRaises(upload_youtube.ChannelGuardError):
+                upload_youtube.verify_channel_guard(
+                    active_channel_id=bad_id,
+                    active_channel_name="Folded Systems",
+                )
+
+        # Blocks mismatched channel_id
+        with self.assertRaises(upload_youtube.ChannelGuardError):
+            upload_youtube.verify_channel_guard(
+                active_channel_id="UC_OTHER_CHANNEL_999",
+                active_channel_name="Folded Systems",
+            )
+
+        # Blocks mismatched channel_name
+        with self.assertRaises(upload_youtube.ChannelGuardError):
+            upload_youtube.verify_channel_guard(
+                active_channel_id=upload_youtube.DEFAULT_TARGET_CHANNEL_ID,
+                active_channel_name="Wrong Channel",
+            )
+
+        info = upload_youtube.verify_channel_guard(
+            active_channel_id=upload_youtube.DEFAULT_TARGET_CHANNEL_ID,
+            active_channel_name="Folded Systems",
+        )
+        self.assertTrue(info["guard_verified"])
+        self.assertEqual(info["channel_id"], upload_youtube.DEFAULT_TARGET_CHANNEL_ID)
+
+    def test_ensure_target_channel_active_switches_or_blocks_forbidden(self) -> None:
+        class _SwitchablePage(_FakePage):
+            def __init__(self, switch_succeeds: bool) -> None:
+                super().__init__(
+                    "https://studio.youtube.com/channel/UCwkuMguQsV0_FhpDhSBhiIw",
+                    channel_name="Personal Channel",
+                )
+                self._switch_succeeds = switch_succeeds
+
+            def goto(self, url: str, **_kwargs) -> None:
+                self.navigated_urls.append(url)
+                if "channel_switcher" in url:
+                    self.url = url
+                elif self._switch_succeeds:
+                    self.url = f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}"
+                    self._channel_name = upload_youtube.DEFAULT_TARGET_CHANNEL_NAME
+                else:
+                    self.url = "https://studio.youtube.com/channel/UCwkuMguQsV0_FhpDhSBhiIw"
+                    self._channel_name = "Personal Channel"
+
+            def locator(self, selector: str) -> _FakeLocator:
+                if "channel_switcher" in self.url and (
+                    upload_youtube.DEFAULT_TARGET_CHANNEL_ID in selector
+                    or "ytd-account-item-renderer" in selector
+                ):
+                    page_ref = self
+
+                    class _SwitchTile(_FakeLocator):
+                        def click(self, **_kwargs) -> None:
+                            if page_ref._switch_succeeds:
+                                page_ref.url = f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}"
+                                page_ref._channel_name = upload_youtube.DEFAULT_TARGET_CHANNEL_NAME
+
+                    return _SwitchTile(visible=True, count_val=1)
+                return super().locator(selector)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dbg = Path(tmp) / "dbg"
+            ok_page = _SwitchablePage(switch_succeeds=True)
+            info = upload_youtube.ensure_target_channel_active(ok_page, debug_dir=dbg)
+            self.assertTrue(info["switched"])
+            self.assertEqual(info["channel_id"], upload_youtube.DEFAULT_TARGET_CHANNEL_ID)
+            self.assertIn(upload_youtube.CHANNEL_SWITCHER_URL, ok_page.navigated_urls)
+
+            bad_page = _SwitchablePage(switch_succeeds=False)
+            with self.assertRaises(upload_youtube.ChannelGuardError):
+                upload_youtube.ensure_target_channel_active(bad_page, debug_dir=dbg)
+
+    def test_run_upload_reverification_blocks_before_attach_and_before_finalize(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vid = root / "ep.mp4"
+            vid.write_bytes(b"mp4bytes")
+            job = upload_youtube.UploadJob(
+                video_path=vid,
+                title="Test Guard",
+                visibility="scheduled",
+                schedule_at="2026-12-10T23:00:00+07:00",
+                playlist="Series 1: Hydraulic Wonders",
+            )
+
+            for drift_stage in ("attach", "finalize"):
+                fake_page = _FakePage(
+                    f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}",
+                    studio_controls=True,
+                    upload_surface=True,
+                )
+                fake_ctx = _FakeContext(fake_page)
+                fake_browser = _FakeBrowser(fake_ctx)
+
+                class _FakeSyncPlaywright:
+                    def __init__(self) -> None:
+                        self.chromium = types.SimpleNamespace(
+                            connect_over_cdp=lambda *_args, **_kwargs: fake_browser
+                        )
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *_args):
+                        return False
+
+                cdp_url = f"http://{browser_session.DEFAULT_CDP_HOST}:{browser_session.DEFAULT_CDP_PORT}"
+                fake_pw_mod = types.SimpleNamespace(sync_playwright=lambda: _FakeSyncPlaywright())
+
+                def _drift_channel(*_args, **_kwargs):
+                    fake_page.url = "https://studio.youtube.com/channel/UCwkuMguQsV0_FhpDhSBhiIw"
+                    fake_page._channel_name = "Personal Channel"
+
+                attach_mock = mock.MagicMock()
+                finalize_mock = mock.MagicMock(return_value="https://youtu.be/abc12345678")
+
+                patches = [
+                    mock.patch.object(browser_session, "ensure_attached_cdp", return_value=cdp_url),
+                    mock.patch.dict(sys.modules, {"playwright": types.SimpleNamespace(sync_api=fake_pw_mod), "playwright.sync_api": fake_pw_mod}),
+                    mock.patch.object(upload_youtube, "_attach_video_file", attach_mock),
+                    mock.patch.object(upload_youtube, "_click_final_action_and_confirm", finalize_mock),
+                ]
+                if drift_stage == "attach":
+                    patches.append(mock.patch.object(upload_youtube, "open_upload_dialog", side_effect=lambda *a, **kw: (_drift_channel(), "create_menu")[1]))
+                else:
+                    patches.extend([
+                        mock.patch.object(upload_youtube, "_wait_for_details_surface"),
+                        mock.patch.object(upload_youtube, "_fill_title_and_description"),
+                        mock.patch.object(upload_youtube, "_select_not_made_for_kids"),
+                        mock.patch.object(upload_youtube, "_select_or_create_playlist", return_value=None),
+                        mock.patch.object(upload_youtube, "_advance_wizard_step"),
+                        mock.patch.object(upload_youtube, "_select_visibility"),
+                        mock.patch.object(upload_youtube, "_wait_for_upload_complete", side_effect=_drift_channel),
+                    ])
+
+                with contextlib.ExitStack() as stack:
+                    for p in patches:
+                        stack.enter_context(p)
+                    if drift_stage == "attach":
+                        with self.assertRaises(upload_youtube.ChannelGuardError):
+                            upload_youtube.run_upload(job, debug_dir=root / "dbg")
+                        attach_mock.assert_not_called()
+                    else:
+                        with self.assertRaises(upload_youtube.ChannelGuardError):
+                            upload_youtube.run_upload(job, debug_dir=root / "dbg")
+                        finalize_mock.assert_not_called()
+
+    def test_bilingual_date_time_parsers_and_formatters(self) -> None:
+        from datetime import datetime
+
+        # Date parsing across VI and EN formats
+        self.assertEqual(upload_youtube.parse_studio_date("10 thg 12, 2026"), (2026, 12, 10))
+        self.assertEqual(upload_youtube.parse_studio_date("10 thg 12 2026"), (2026, 12, 10))
+        self.assertEqual(upload_youtube.parse_studio_date("10 tháng 12, 2026"), (2026, 12, 10))
+        self.assertEqual(upload_youtube.parse_studio_date("10/12/2026", prefer_dmy=True), (2026, 12, 10))
+        self.assertEqual(upload_youtube.parse_studio_date("Dec 10, 2026"), (2026, 12, 10))
+        self.assertEqual(upload_youtube.parse_studio_date("10 Dec 2026"), (2026, 12, 10))
+        self.assertEqual(upload_youtube.parse_studio_date("2026-12-10"), (2026, 12, 10))
+        self.assertIsNone(upload_youtube.parse_studio_date("31 thg 2, 2026"))
+
+        # Time parsing across 24h and 12h formats
+        self.assertEqual(upload_youtube.parse_studio_time("23:00"), (23, 0))
+        self.assertEqual(upload_youtube.parse_studio_time("09:30"), (9, 30))
+        self.assertEqual(upload_youtube.parse_studio_time("11:00 PM"), (23, 0))
+        self.assertEqual(upload_youtube.parse_studio_time("11:00\u202fPM"), (23, 0))
+        self.assertEqual(upload_youtube.parse_studio_time("12:00 AM"), (0, 0))
+        self.assertEqual(upload_youtube.parse_studio_time("11:30 CH"), (23, 30))
+        self.assertIsNone(upload_youtube.parse_studio_time("25:00"))
+
+        dt = datetime(2026, 12, 10, 23, 0)
+        self.assertEqual(upload_youtube.format_schedule_date_candidates(dt, "8 thg 12, 2026")[0], "10 thg 12, 2026")
+        self.assertEqual(upload_youtube.format_schedule_date_candidates(dt, "08/12/2026", is_vi=True)[0], "10/12/2026")
+        self.assertEqual(upload_youtube.format_schedule_date_candidates(dt, "Dec 8, 2026")[0], "Dec 10, 2026")
+        self.assertEqual(upload_youtube.format_schedule_time_candidates(dt, "14:15")[0], "23:00")
+        self.assertEqual(upload_youtube.format_schedule_time_candidates(dt, "2:15 PM")[0], "11:00 PM")
+
+    def test_fill_schedule_datetime_bilingual_and_readback_mismatch(self) -> None:
+        class _SchedulerPage:
+            def __init__(self, date_text: str, time_text: str, is_vi: bool, *, reject_updates: bool = False) -> None:
+                self.url = "https://studio.youtube.com/channel/UCzLFJDQ5Dj5JI7cGbm5NWwQ"
+                self.date_text = date_text
+                self.time_text = time_text
+                self.is_vi = is_vi
+                self.reject_updates = reject_updates
+                self.screenshots: list[Path] = []
+                self.keyboard = types.SimpleNamespace(press=lambda *_a, **_kw: None)
+
+            def wait_for_timeout(self, _ms: int) -> None:
+                return None
+
+            def screenshot(self, path: str, **_kwargs) -> None:
+                p = Path(path)
+                p.write_bytes(b"png")
+                self.screenshots.append(p)
+
+            def locator(self, selector: str):
+                page_ref = self
+
+                class _SchedLoc(_FakeLocator):
+                    def __init__(self, kind: str) -> None:
+                        super().__init__(visible=True, count_val=1, value=page_ref.time_text)
+                        self._kind = kind
+
+                    def fill(self, val: str, **_kwargs) -> None:
+                        if page_ref.reject_updates:
+                            return
+                        if self._kind == "date":
+                            page_ref.date_text = val
+                        elif self._kind == "time":
+                            page_ref.time_text = val
+
+                if "date-picker" in selector or "aria-label*='date'" in selector or "ngày" in selector:
+                    return _SchedLoc("date")
+                if "datepicker-trigger" in selector or "dropdown-trigger" in selector:
+                    return _SchedLoc("trigger")
+                return _SchedLoc("time")
+
+            def evaluate(self, script: str, *args):
+                if "date_text" in script:
+                    return {
+                        "date_text": self.date_text,
+                        "time_text": self.time_text,
+                        "lang": "vi" if self.is_vi else "en",
+                        "is_vi": self.is_vi,
+                    }
+                return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dbg = Path(tmp) / "dbg"
+            # Determine exact expected local date/time for test
+            from datetime import datetime as _dt
+            sched_iso = "2026-12-10T23:00:00+07:00"
+            local_dt = _dt.fromisoformat(sched_iso).astimezone()
+
+            vi_page = _SchedulerPage("8 thg 12, 2026", "14:15", is_vi=True)
+            upload_youtube._fill_schedule_datetime(vi_page, sched_iso, debug_dir=dbg)
+            self.assertEqual(upload_youtube.parse_studio_date(vi_page.date_text, prefer_dmy=True), (local_dt.year, local_dt.month, local_dt.day))
+            self.assertEqual(upload_youtube.parse_studio_time(vi_page.time_text), (local_dt.hour, local_dt.minute))
+
+            en_page = _SchedulerPage("Dec 8, 2026", "2:15 PM", is_vi=False)
+            upload_youtube._fill_schedule_datetime(en_page, sched_iso, debug_dir=dbg)
+            self.assertEqual(upload_youtube.parse_studio_date(en_page.date_text, prefer_dmy=False), (local_dt.year, local_dt.month, local_dt.day))
+            self.assertEqual(upload_youtube.parse_studio_time(en_page.time_text), (local_dt.hour, local_dt.minute))
+
+            mismatch_page = _SchedulerPage("8 thg 12, 2026", "14:15", is_vi=True, reject_updates=True)
+            with self.assertRaises(RuntimeError) as ctx:
+                upload_youtube._fill_schedule_datetime(mismatch_page, sched_iso, debug_dir=dbg)
+            self.assertIn("mismatch", str(ctx.exception).lower())
+            self.assertEqual(len(mismatch_page.screenshots), 1)
+            self.assertTrue(mismatch_page.screenshots[0].is_file())
+
+    def test_cli_playlist_and_channel_guard_args(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vid = Path(tmp) / "clip.mp4"
+            vid.write_bytes(b"mp4bytes")
+            parser = upload_youtube.build_arg_parser()
+            args = parser.parse_args([
+                "--video", str(vid),
+                "--title", "Aqueduct Engineering",
+                "--playlist", "Series 1: Hydraulic Wonders",
+                "--target-channel-id", upload_youtube.DEFAULT_TARGET_CHANNEL_ID,
+                "--target-channel-name", "Folded Systems",
+                "--forbidden-channel-ids", "UCwkuMguQsV0_FhpDhSBhiIw,UC_EXTRA",
+            ])
+            job = upload_youtube.build_job_from_args(args)
+            self.assertEqual(job.playlist, "Series 1: Hydraulic Wonders")
+            self.assertEqual(job.target_channel_id, upload_youtube.DEFAULT_TARGET_CHANNEL_ID)
+            self.assertEqual(job.target_channel_name, "Folded Systems")
+            self.assertIn("UCwkuMguQsV0_FhpDhSBhiIw", job.forbidden_channel_ids)
+            self.assertIn("UC_EXTRA", job.forbidden_channel_ids)
+
+    def test_select_or_create_playlist_bilingual_and_fail_soft(self) -> None:
+        class _PlaylistPage(_FakePage):
+            def __init__(self, initial_state: str = "selected") -> None:
+                super().__init__(
+                    f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}",
+                )
+                self._state = initial_state
+                self.keyboard = types.SimpleNamespace(press=lambda *_a, **_kw: None)
+                self.playlist_created = False
+
+            def locator(self, selector: str):
+                page_ref = self
+                if "ytcp-playlist-creation-dialog" in selector and "#textbox" in selector:
+                    class _TitleDiv(_FakeLocator):
+                        def fill(self, val: str, **_kwargs) -> None:
+                            page_ref.playlist_created = bool(val)
+                    return _TitleDiv(visible=True, count_val=1)
+                if "ytcp-playlist-creation-dialog" in selector and not ("#close" in selector or "#create" in selector):
+                    return _FakeLocator(visible=not self.playlist_created, count_val=int(not self.playlist_created))
+                if any(k in selector for k in ("ytcp-video-metadata-playlists", "ytcp-playlist-dialog", "ytcp-text-menu", "playlist", "#new-playlist-button", "#create-button", ".done-button", "#done-button")):
+                    return _FakeLocator(visible=True, count_val=1)
+                return super().locator(selector)
+
+            def evaluate(self, script: str, *args):
+                if "ytcp-playlist-dialog" in script:
+                    return self._state
+                return super().evaluate(script, *args)
+
+        ok_existing = _PlaylistPage("selected")
+        self.assertIsNone(upload_youtube._select_or_create_playlist(ok_existing, "Series 1: Hydraulic Wonders"))
+
+        ok_create = _PlaylistPage("not_found")
+        self.assertIsNone(upload_youtube._select_or_create_playlist(ok_create, "Series 1: Hydraulic Wonders"))
+        self.assertTrue(ok_create.playlist_created)
+
+        no_ui = _FakePage("https://studio.youtube.com/channel/UCzLFJDQ5Dj5JI7cGbm5NWwQ")
+        no_ui.keyboard = types.SimpleNamespace(press=lambda *_a, **_kw: None)
+        warn = upload_youtube._select_or_create_playlist(no_ui, "Series 1: Hydraulic Wonders")
+        self.assertIsNotNone(warn)
+
+    def test_attach_video_file_uses_cdp_for_large_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vid = Path(tmp) / "large.mp4"
+            vid.write_bytes(b"mp4bytes")
+
+            cdp_calls: list[tuple[str, dict]] = []
+
+            class _FakeCDP:
+                def send(self, method: str, params: dict | None = None):
+                    cdp_calls.append((method, params or {}))
+                    if method == "Runtime.evaluate":
+                        return {"result": {"objectId": "obj-1"}}
+                    if method == "DOM.describeNode":
+                        return {"node": {"backendNodeId": 42}}
+                    return {}
+
+                def detach(self) -> None:
+                    cdp_calls.append(("detach", {}))
+
+            fake_ctx = types.SimpleNamespace(new_cdp_session=lambda _pg: _FakeCDP())
+
+            class _LargeFilePage(_FakePage):
+                def __init__(self) -> None:
+                    super().__init__(
+                        f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}",
+                    )
+                    self.context = fake_ctx
+
+                def locator(self, _selector: str):
+                    class _Reject50MbLoc(_FakeLocator):
+                        def set_input_files(self, *_a, **_kw):
+                            raise RuntimeError("Cannot transfer files larger than 50Mb to a browser not co-located with the server")
+
+                    return _Reject50MbLoc(visible=True, count_val=1)
+
+            pg = _LargeFilePage()
+            upload_youtube._attach_video_file(pg, vid)
+            set_calls = [p for m, p in cdp_calls if m == "DOM.setFileInputFiles"]
+            self.assertEqual(len(set_calls), 1)
+            self.assertEqual(set_calls[0]["files"], [str(vid.resolve())])
+            self.assertEqual(set_calls[0]["backendNodeId"], 42)
+
+    def test_wait_for_upload_complete_ignores_player_volume_100_and_tracks_tail_progress(self) -> None:
+        states = [
+            ("Đã tải được 20% ... Còn 8 phút", ("A" * 700) + "\nâm lượng 100%\nĐã tải được 20%"),
+            ("Đã tải được 65% ... Còn 3 phút", ("A" * 700) + "\nâm lượng 100%\nĐã tải được 65%"),
+            ("Đã tải lên 100% ... Đang xử lý bản SD", ("A" * 700) + "\nâm lượng 100%\nĐã tải lên 100%"),
+        ]
+        idx = {"i": 0}
+
+        class _ProgressPage(_FakePage):
+            def __init__(self) -> None:
+                super().__init__(f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}")
+
+            def evaluate(self, script: str, *args):
+                cur = states[min(idx["i"], len(states) - 1)]
+                if "progress-label" in script:
+                    val = cur[0]
+                    idx["i"] += 1
+                    return val
+                if "ytcp-uploads-dialog" in script and "visit" in script:
+                    return cur[1]
+                if "youtu.be" in script:
+                    return "https://youtu.be/abc12345678"
+                if "#done-button" in script:
+                    return True
+                return super().evaluate(script, *args)
+
+        pg = _ProgressPage()
+        upload_youtube._wait_for_upload_complete(pg, timeout_s=5.0, stall_timeout_s=2.0)
+        self.assertGreaterEqual(idx["i"], 3)
+
+    def test_click_final_action_waits_for_inner_paper_dialog_or_scheduled_text(self) -> None:
+        class _FinalizePage(_FakePage):
+            def __init__(self) -> None:
+                super().__init__(f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}")
+                self.polls = 0
+
+            def locator(self, selector: str):
+                page_ref = self
+                if "#done-button" in selector:
+                    return _FakeLocator(visible=True, count_val=1)
+                if selector == "body":
+                    class _BodyLoc(_FakeLocator):
+                        def inner_text(self, **_kwargs) -> str:
+                            return "Video đã được lên lịch" if page_ref.polls >= 2 else "Chế độ hiển thị"
+                    return _BodyLoc(visible=True, count_val=1)
+                return _FakeLocator(visible=False, count_val=0)
+
+            def evaluate(self, script: str, *args):
+                if "tp-yt-paper-dialog#dialog" in script:
+                    self.polls += 1
+                    return self.polls < 2
+                if "youtu.be" in script:
+                    return "https://youtu.be/xyz98765432"
+                return super().evaluate(script, *args)
+
+        pg = _FinalizePage()
+        url = upload_youtube._click_final_action_and_confirm(pg, "scheduled")
+        self.assertEqual(url, "https://youtu.be/xyz98765432")
+        self.assertGreaterEqual(pg.polls, 2)
 
 
 if __name__ == "__main__":

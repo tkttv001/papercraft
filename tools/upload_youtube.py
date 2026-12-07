@@ -10,13 +10,15 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
 import time
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, Sequence, TypeVar
+import unicodedata
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -25,6 +27,9 @@ if str(REPO_ROOT) not in sys.path:
 from tools.browser_session import DEFAULT_CDP_PORT  # noqa: E402
 
 DEFAULT_PROFILE = "life"
+DEFAULT_TARGET_CHANNEL_ID = "UCzLFJDQ5Dj5JI7cGbm5NWwQ"
+DEFAULT_TARGET_CHANNEL_NAME = "Folded Systems"
+DEFAULT_FORBIDDEN_CHANNEL_IDS: tuple[str, ...] = ("UCwkuMguQsV0_FhpDhSBhiIw",)
 DEBUG_DIR = REPO_ROOT / ".upload-debug"
 MAX_TITLE_CHARS = 100
 MAX_DESCRIPTION_CHARS = 5000
@@ -33,6 +38,7 @@ VALID_VISIBILITIES = ("private", "unlisted", "public", "scheduled")
 
 YOUTUBE_HOME_URL = "https://studio.youtube.com/"
 YOUTUBE_UPLOAD_URL = "https://studio.youtube.com/channel/UC/videos/upload?d=ud"
+CHANNEL_SWITCHER_URL = "https://www.youtube.com/channel_switcher"
 
 DEFAULT_UPLOAD_TIMEOUT_S = 45 * 60.0
 DEFAULT_STALL_TIMEOUT_S = 8 * 60.0
@@ -52,6 +58,10 @@ class ChallengeBlockedError(NonRetryableUploadError):
     """Raised when Google/YouTube shows a CAPTCHA or identity verification challenge."""
 
 
+class ChannelGuardError(NonRetryableUploadError):
+    """Raised when the active YouTube channel fails safety verification."""
+
+
 @dataclass
 class UploadJob:
     """Normalized metadata and media paths for a single YouTube upload."""
@@ -69,6 +79,10 @@ class UploadJob:
     is_short: bool = False
     asset: str = "main"
     package_path: Path | None = None
+    target_channel_id: str | None = DEFAULT_TARGET_CHANNEL_ID
+    target_channel_name: str | None = DEFAULT_TARGET_CHANNEL_NAME
+    forbidden_channel_ids: tuple[str, ...] = DEFAULT_FORBIDDEN_CHANNEL_IDS
+    playlist: str | None = None
 
     def to_summary(self) -> dict[str, Any]:
         """Return a JSON-serializable summary of this job."""
@@ -76,6 +90,7 @@ class UploadJob:
         for key in ("video_path", "thumbnail_path", "subtitles_path", "package_path"):
             if data[key] is not None:
                 data[key] = str(data[key])
+        data["forbidden_channel_ids"] = list(self.forbidden_channel_ids)
         data["video_size_bytes"] = (
             self.video_path.stat().st_size if self.video_path.is_file() else 0
         )
@@ -655,6 +670,249 @@ def _navigate_studio(page: Any, url: str) -> None:
     raise RuntimeError(f"Failed navigating to {url}: {last_err}") from last_err
 
 
+def verify_channel_guard(
+    *,
+    active_channel_id: str | None,
+    active_channel_name: str | None = None,
+    target_channel_id: str | None = DEFAULT_TARGET_CHANNEL_ID,
+    target_channel_name: str | None = DEFAULT_TARGET_CHANNEL_NAME,
+    forbidden_channel_ids: Sequence[str] = DEFAULT_FORBIDDEN_CHANNEL_IDS,
+) -> dict[str, Any]:
+    """Hard safety guard refusing any upload on forbidden or mismatched channels."""
+    cid = (active_channel_id or "").strip()
+    if not cid:
+        raise ChannelGuardError(
+            "Channel Guard BLOCKED: active YouTube Studio channel_id could not be determined."
+        )
+
+    forbidden = {str(x).strip() for x in (forbidden_channel_ids or ()) if str(x).strip()}
+    forbidden.update(DEFAULT_FORBIDDEN_CHANNEL_IDS)
+    if cid in forbidden:
+        raise ChannelGuardError(
+            f"Channel Guard BLOCKED: active channel_id {cid!r} is in forbidden_channel_ids "
+            f"{sorted(forbidden)!r}. Refusing to upload to forbidden personal channel!"
+        )
+
+    expected_id = (target_channel_id or "").strip()
+    if expected_id and cid != expected_id:
+        raise ChannelGuardError(
+            f"Channel Guard BLOCKED: active channel_id {cid!r} does not match "
+            f"target_channel_id {expected_id!r}."
+        )
+
+    expected_name = re.sub(r"\s+", " ", (target_channel_name or "").strip())
+    actual_name = re.sub(r"\s+", " ", (active_channel_name or "").strip())
+    if expected_name:
+        if not actual_name or actual_name.casefold() != expected_name.casefold():
+            raise ChannelGuardError(
+                f"Channel Guard BLOCKED: active channel name {active_channel_name!r} "
+                f"(channel_id={cid!r}) does not match target_channel_name={target_channel_name!r}."
+            )
+
+    return {
+        "channel_id": cid,
+        "channel_name": actual_name or None,
+        "target_channel_id": expected_id or None,
+        "target_channel_name": expected_name or None,
+        "guard_verified": True,
+    }
+
+
+def _extract_channel_id_from_url(url: str) -> str | None:
+    match = re.search(r"/channel/([^/?#]+)", url or "")
+    if not match:
+        return None
+    cid = match.group(1).strip()
+    if not cid or cid == "UC":
+        return None
+    return cid
+
+
+def _read_studio_channel_snapshot(page: Any) -> tuple[str | None, str | None]:
+    url = _safe_page_url(page)
+    url_cid = _extract_channel_id_from_url(url)
+    ytcfg_cid: str | None = None
+    cname: str | None = None
+    try:
+        ident = page.evaluate(
+            """() => {
+                const doc = globalThis.document;
+                const el = doc ? doc.querySelector("#entity-name") : null;
+                const name = el ? (el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim() : "";
+                const ytcfgId = (window.ytcfg && window.ytcfg.get) ? window.ytcfg.get("CHANNEL_ID") : null;
+                return { name: name || null, ytcfgId: ytcfgId || null };
+            }"""
+        )
+        if isinstance(ident, dict):
+            raw_name = ident.get("name")
+            if isinstance(raw_name, str) and raw_name.strip():
+                cname = re.sub(r"\s+", " ", raw_name.strip())
+            raw_ytcfg = ident.get("ytcfgId")
+            if isinstance(raw_ytcfg, str) and raw_ytcfg.strip():
+                ytcfg_cid = raw_ytcfg.strip()
+    except Exception:
+        pass
+    return (url_cid or ytcfg_cid), cname
+
+
+def _read_active_studio_identity(
+    page: Any,
+    timeout_s: float = 20.0,
+    debug_dir: Path = DEBUG_DIR,
+    *,
+    require_name: bool = True,
+) -> tuple[str | None, str | None]:
+    deadline = time.monotonic() + timeout_s
+    last_cid: str | None = None
+    last_cname: str | None = None
+    while time.monotonic() < deadline:
+        _dismiss_unsupported_browser_banner(page)
+        kind, detail = _detect_profile_blocker(page)
+        if kind == "needs_login":
+            save_debug_screenshot(page, "needs-login", debug_dir)
+            raise LoginRequiredError(detail)
+        if kind == "challenge":
+            save_debug_screenshot(page, "challenge", debug_dir)
+            raise ChallengeBlockedError(detail)
+
+        url = _safe_page_url(page)
+        if "studio.youtube.com" in url:
+            cid, cname = _read_studio_channel_snapshot(page)
+            if cid:
+                last_cid = cid
+            if cname:
+                last_cname = cname
+            if cid and (cname or not require_name):
+                return cid, cname
+        page.wait_for_timeout(400)
+    return last_cid, last_cname
+
+
+def ensure_target_channel_active(
+    page: Any,
+    *,
+    target_channel_id: str | None = DEFAULT_TARGET_CHANNEL_ID,
+    target_channel_name: str | None = DEFAULT_TARGET_CHANNEL_NAME,
+    forbidden_channel_ids: Sequence[str] = DEFAULT_FORBIDDEN_CHANNEL_IDS,
+    debug_dir: Path = DEBUG_DIR,
+) -> dict[str, Any]:
+    """Verify active YouTube Studio channel; switch via ``channel_switcher`` if needed, and hard-guard."""
+    if "studio.youtube.com" not in _safe_page_url(page):
+        _navigate_studio(page, YOUTUBE_HOME_URL)
+
+    expect_name = bool(target_channel_name and target_channel_name.strip())
+    cid, cname = _read_active_studio_identity(
+        page,
+        timeout_s=15.0,
+        debug_dir=debug_dir,
+        require_name=expect_name,
+    )
+
+    forbidden = {str(x).strip() for x in (forbidden_channel_ids or ()) if str(x).strip()}
+    forbidden.update(DEFAULT_FORBIDDEN_CHANNEL_IDS)
+    expected_id = (target_channel_id or "").strip()
+    expected_name = re.sub(r"\s+", " ", (target_channel_name or "").strip()).casefold()
+    norm_cname = re.sub(r"\s+", " ", (cname or "").strip()).casefold()
+
+    needs_switch = (
+        not cid
+        or cid in forbidden
+        or bool(expected_id and cid != expected_id)
+        or bool(expected_name and norm_cname != expected_name)
+    )
+
+    switched = False
+    if needs_switch:
+        _log(
+            f"Active Studio channel is {cname!r} ({cid!r}); expected {target_channel_name!r} "
+            f"({expected_id!r}). Switching via {CHANNEL_SWITCHER_URL} ..."
+        )
+        _navigate_studio(page, CHANNEL_SWITCHER_URL)
+        try:
+            page.wait_for_load_state("networkidle", timeout=8_000)
+        except Exception:
+            pass
+        page.wait_for_timeout(1_200)
+        kind, detail = _detect_profile_blocker(page)
+        if kind == "needs_login":
+            save_debug_screenshot(page, "needs-login", debug_dir)
+            raise LoginRequiredError(detail)
+        if kind == "challenge":
+            save_debug_screenshot(page, "challenge", debug_dir)
+            raise ChallengeBlockedError(detail)
+
+        patterns = [
+            re.escape(val.strip())
+            for val in (target_channel_name, expected_id)
+            if val and val.strip()
+        ]
+        target_locators: list[Any] = []
+        if expected_id:
+            target_locators.append(page.locator(f"a[href*='{expected_id}']").first)
+        if patterns:
+            target_pat = re.compile("|".join(patterns), flags=re.IGNORECASE)
+            target_locators.extend([
+                page.locator("ytd-account-item-renderer").filter(has_text=target_pat).first,
+                page.locator("tp-yt-paper-item, a").filter(has_text=target_pat).first,
+                page.get_by_text(target_pat).first,
+            ])
+
+        clicked = _click_first_visible(target_locators, timeout_ms=8_000) if target_locators else False
+        if not clicked:
+            save_debug_screenshot(page, "channel-switcher-not-found", debug_dir)
+            raise ChannelGuardError(
+                f"Channel Guard BLOCKED: could not find target channel {target_channel_name!r} "
+                f"({expected_id}) on {CHANNEL_SWITCHER_URL}."
+            )
+
+        switched = True
+        page.wait_for_timeout(2_500)
+        try:
+            page.wait_for_load_state("networkidle", timeout=8_000)
+        except Exception:
+            pass
+        if "studio.youtube.com" not in _safe_page_url(page):
+            _navigate_studio(page, YOUTUBE_HOME_URL)
+        cid, cname = _read_active_studio_identity(
+            page,
+            timeout_s=25.0,
+            debug_dir=debug_dir,
+            require_name=expect_name,
+        )
+
+    info = verify_channel_guard(
+        active_channel_id=cid,
+        active_channel_name=cname,
+        target_channel_id=target_channel_id,
+        target_channel_name=target_channel_name,
+        forbidden_channel_ids=forbidden_channel_ids,
+    )
+    info["switched"] = switched
+    return info
+
+
+def _verify_active_channel_on_page(
+    page: Any,
+    job: UploadJob,
+    *,
+    stage: str,
+    debug_dir: Path = DEBUG_DIR,
+) -> dict[str, Any]:
+    """Re-verify Studio URL and #entity-name right before mutating actions."""
+    cid, cname = _read_studio_channel_snapshot(page)
+    try:
+        return verify_channel_guard(
+            active_channel_id=cid,
+            active_channel_name=cname,
+            target_channel_id=job.target_channel_id,
+            target_channel_name=job.target_channel_name,
+            forbidden_channel_ids=job.forbidden_channel_ids,
+        )
+    except ChannelGuardError:
+        save_debug_screenshot(page, f"channel-guard-{stage}", debug_dir)
+        raise
+
+
 def open_youtube_studio_and_verify(
     page: Any,
     timeout_s: float = 25.0,
@@ -678,11 +936,12 @@ def open_youtube_studio_and_verify(
 
         url = _safe_page_url(page)
         if kind == "ok" and "studio.youtube.com" in url and _studio_controls_visible(page):
-            channel_match = re.search(r"/channel/([^/?#]+)", url)
+            cid, cname = _read_studio_channel_snapshot(page)
             return {
                 "status": "ready",
                 "url": url,
-                "channel_id": channel_match.group(1) if channel_match else None,
+                "channel_id": cid or _extract_channel_id_from_url(url),
+                "channel_name": cname,
             }
 
         page.wait_for_timeout(500)
@@ -710,7 +969,11 @@ def _has_upload_surface(page: Any) -> bool:
         return False
 
 
-def open_upload_dialog(page: Any, debug_dir: Path = DEBUG_DIR) -> str:
+def open_upload_dialog(
+    page: Any,
+    debug_dir: Path = DEBUG_DIR,
+    channel_id: str | None = None,
+) -> str:
     """Open YouTube Studio's upload dialog via Create -> Upload videos (preferred over ?d=ud)."""
     if _has_upload_surface(page):
         return "already_open"
@@ -752,7 +1015,12 @@ def open_upload_dialog(page: Any, debug_dir: Path = DEBUG_DIR) -> str:
             page.wait_for_timeout(300)
 
     # 3. Last-resort fallback to direct upload URL
-    _navigate_studio(page, YOUTUBE_UPLOAD_URL)
+    fallback_url = (
+        f"https://studio.youtube.com/channel/{channel_id.strip()}/videos/upload?d=ud"
+        if channel_id and channel_id.strip()
+        else YOUTUBE_UPLOAD_URL
+    )
+    _navigate_studio(page, fallback_url)
     deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
         kind, detail = _detect_profile_blocker(page)
@@ -768,28 +1036,97 @@ def open_upload_dialog(page: Any, debug_dir: Path = DEBUG_DIR) -> str:
     raise RuntimeError(f"Could not open YouTube upload dialog at {_safe_page_url(page)}{f' (screenshot={shot})' if shot else ''}")
 
 
+CDP_FILE_TRANSFER_THRESHOLD_BYTES = 45 * 1024 * 1024
+
+
+def _set_input_files_cdp(page: Any, selectors: Sequence[str], file_path: Path) -> bool:
+    """Attach a local file directly via CDP ``DOM.setFileInputFiles`` (bypasses Playwright's 50 MB CDP cap)."""
+    ctx = getattr(page, "context", None)
+    if ctx is None or not hasattr(ctx, "new_cdp_session"):
+        return False
+
+    resolved = str(file_path.expanduser().resolve())
+    js_expr = f"""(() => {{
+        const selectors = {json.dumps(list(selectors))};
+        const deepFind = (root, pred) => {{
+            if (!root) return null;
+            if (root.nodeType === 1 && pred(root)) return root;
+            if (root.shadowRoot) {{
+                const hit = deepFind(root.shadowRoot, pred);
+                if (hit) return hit;
+            }}
+            for (const child of Array.from(root.children || [])) {{
+                const hit = deepFind(child, pred);
+                if (hit) return hit;
+            }}
+            return null;
+        }};
+        for (const sel of selectors) {{
+            try {{
+                const el = document.querySelector(sel);
+                if (el) return el;
+            }} catch (_) {{}}
+        }}
+        const dlg = document.querySelector("ytcp-uploads-dialog, ytcp-video-upload-dialog") || document.body;
+        return deepFind(dlg, (el) => el.tagName === "INPUT" && (el.type || "").toLowerCase() === "file")
+            || deepFind(document.body, (el) => el.tagName === "INPUT" && (el.type || "").toLowerCase() === "file");
+    }})()"""
+
+    cdp = ctx.new_cdp_session(page)
+    try:
+        cdp.send("DOM.enable")
+        eval_res = cdp.send("Runtime.evaluate", {"expression": js_expr, "returnByValue": False})
+        obj_id = ((eval_res or {}).get("result") or {}).get("objectId")
+        if not obj_id:
+            return False
+        desc = cdp.send("DOM.describeNode", {"objectId": obj_id})
+        bnid = ((desc or {}).get("node") or {}).get("backendNodeId")
+        if not bnid:
+            return False
+        cdp.send("DOM.setFileInputFiles", {"files": [resolved], "backendNodeId": bnid})
+        return True
+    finally:
+        try:
+            cdp.detach()
+        except Exception:
+            pass
+
+
 def _attach_video_file(page: Any, video_path: Path) -> None:
-    for selector in (
+    selectors = (
         "ytcp-uploads-dialog input[type='file'][accept*='video']",
         "ytcp-uploads-dialog input[type='file'][accept*='.mp4']",
         "ytcp-video-upload-dialog input[type='file'][accept*='video']",
         "ytcp-uploads-dialog input[type='file']",
         "input[type='file']",
-    ):
+    )
+    file_size = video_path.stat().st_size if video_path.is_file() else 0
+    if file_size >= CDP_FILE_TRANSFER_THRESHOLD_BYTES and _set_input_files_cdp(page, selectors, video_path):
+        return
+
+    saw_50mb_limit = False
+    for selector in selectors:
         loc = page.locator(selector).first
         try:
             if loc.count() > 0:
                 loc.set_input_files(str(video_path), timeout=15_000)
                 return
-        except Exception:
+        except Exception as exc:
+            if "50mb" in str(exc).lower() or "co-located" in str(exc).lower():
+                saw_50mb_limit = True
             continue
 
-    select_btn = page.locator("#select-files-button").first
-    if _is_visible_locator(select_btn, timeout_ms=2_000):
-        with page.expect_file_chooser(timeout=8_000) as fc_info:
-            select_btn.click(timeout=5_000)
-        fc_info.value.set_files(str(video_path))
-        return
+    if saw_50mb_limit or file_size >= CDP_FILE_TRANSFER_THRESHOLD_BYTES:
+        if _set_input_files_cdp(page, selectors, video_path):
+            return
+
+    if file_size < CDP_FILE_TRANSFER_THRESHOLD_BYTES:
+        select_btn = page.locator("#select-files-button").first
+        if _is_visible_locator(select_btn, timeout_ms=2_000):
+            with page.expect_file_chooser(timeout=8_000) as fc_info:
+                select_btn.click(timeout=5_000)
+            fc_info.value.set_files(str(video_path))
+            return
 
     raise RuntimeError(f"Could not locate video file input inside upload dialog at {_safe_page_url(page)}")
 
@@ -907,7 +1244,7 @@ def _upload_thumbnail(page: Any, thumbnail_path: Path) -> None:
     # Verify phone verification prompt did not block thumbnail upload
     verify_prompt = page.evaluate(
         """() => {
-            const pat = /verify your phone number|add custom thumbnails|xác minh số điện thoại|hình thu nhỏ tuỳ chỉnh/i;
+            const pat = /verify your phone number|add custom thumbnails|xác minh số điện thoại|hình thu nhỏ (?:tuỳ|tùy) chỉnh/i;
             const dialogs = Array.from(document.querySelectorAll("tp-yt-paper-dialog, ytcp-dialog, [role='dialog']"));
             for (const d of dialogs) {
                 if (d.closest("ytcp-uploads-dialog, ytcp-video-upload-dialog")) continue;
@@ -936,7 +1273,9 @@ def _select_not_made_for_kids(page: Any) -> None:
                 const s = getComputedStyle(el);
                 return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
             };
-            const scope = Array.from(document.querySelectorAll("ytcp-uploads-dialog, ytcp-video-upload-dialog")).find(visible) || document.body;
+            const scope = Array.from(document.querySelectorAll(
+                "ytcp-uploads-dialog tp-yt-paper-dialog#dialog, ytcp-video-upload-dialog tp-yt-paper-dialog#dialog, ytcp-uploads-dialog, ytcp-video-upload-dialog"
+            )).find(visible) || document.body;
             const candidates = Array.from(scope.querySelectorAll("tp-yt-paper-radio-button, [role='radio'], label, ytcp-radio-button"))
                 .filter(visible);
             for (const el of candidates) {
@@ -963,6 +1302,247 @@ def _select_not_made_for_kids(page: Any) -> None:
         page.locator("tp-yt-paper-radio-button").filter(has_text=not_kids_re).first,
     ], timeout_ms=5_000):
         raise RuntimeError("Could not select 'No, it's not made for kids' audience option.")
+
+
+def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
+    """Select an existing playlist or create it in Details step (EN & VI Studio UI).
+
+    Returns a warning message on non-critical failure, or None on success.
+    """
+    target = re.sub(r"\s+", " ", (playlist_name or "").strip())
+    if not target:
+        return None
+
+    try:
+        triggers = [
+            page.locator(
+                "ytcp-uploads-dialog ytcp-video-metadata-playlists ytcp-text-dropdown-trigger, "
+                "ytcp-video-upload-dialog ytcp-video-metadata-playlists ytcp-text-dropdown-trigger"
+            ).first,
+            page.locator("ytcp-video-metadata-playlists #trigger, ytcp-video-metadata-playlists ytcp-text-dropdown-trigger").first,
+            page.locator("#playlists-section ytcp-text-dropdown-trigger").first,
+        ]
+        if not _click_first_visible(triggers, timeout_ms=4_000):
+            return f"Playlist dropdown trigger not visible; skipped adding to {target!r}."
+
+        page.wait_for_timeout(500)
+        dlg_selector = (
+            "ytcp-playlist-dialog, tp-yt-paper-dialog:has(ytcp-playlist-dialog), "
+            "tp-yt-paper-dialog, ytcp-dialog"
+        )
+        dlg_re = re.compile(
+            r"new playlist|danh sách phát mới|select playlists?|chọn danh sách phát|done|xong",
+            flags=re.IGNORECASE,
+        )
+        playlist_dlg = page.locator(dlg_selector).filter(has_text=dlg_re).last
+        if not _is_visible_locator(playlist_dlg, timeout_ms=4_000):
+            playlist_dlg = page.locator("ytcp-playlist-dialog").last
+        if not _is_visible_locator(playlist_dlg, timeout_ms=2_000):
+            page.keyboard.press("Escape")
+            return f"Playlist selection dialog did not open for {target!r}."
+
+        def _toggle_matching_checkbox() -> str:
+            res = page.evaluate(
+                """(targetName) => {
+                    const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
+                    const want = norm(targetName).toLowerCase();
+                    const visible = (el) => {
+                        const r = el.getBoundingClientRect();
+                        const s = getComputedStyle(el);
+                        return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+                    };
+                    const dlg = Array.from(document.querySelectorAll("ytcp-playlist-dialog, tp-yt-paper-dialog, ytcp-dialog"))
+                        .filter(visible)
+                        .find((el) => /new playlist|danh sách phát mới|done|xong/i.test(el.textContent || "") || el.tagName.toLowerCase() === "ytcp-playlist-dialog");
+                    if (!dlg) return "no_dialog";
+                    const boxes = Array.from(dlg.querySelectorAll("ytcp-checkbox-lit, tp-yt-paper-checkbox, [role='checkbox'], label"))
+                        .filter(visible);
+                    for (const box of boxes) {
+                        const lbl = box.querySelector("#checkbox-label, .checkbox-label, .label, label");
+                        const txt = norm((lbl ? (lbl.innerText || lbl.textContent) : "") || box.innerText || box.textContent || box.getAttribute("aria-label") || "");
+                        if (!txt || txt.toLowerCase() !== want) continue;
+                        const innerCb = box.querySelector("[role='checkbox'], input[type='checkbox'], ytcp-checkbox-lit, tp-yt-paper-checkbox") || box;
+                        const checked = (
+                            innerCb.getAttribute("aria-checked") === "true"
+                            || box.getAttribute("aria-checked") === "true"
+                            || innerCb.hasAttribute("checked")
+                            || box.hasAttribute("checked")
+                            || Boolean(innerCb.checked)
+                        );
+                        if (!checked) {
+                            box.scrollIntoView({ block: "center", inline: "center" });
+                            innerCb.click();
+                        }
+                        return checked ? "already_selected" : "selected";
+                    }
+                    return "not_found";
+                }""",
+                target,
+            )
+            return str(res or "not_found")
+
+        match_state = _toggle_matching_checkbox()
+        if match_state == "not_found":
+            # Optional playlist search box inside ytcp-playlist-dialog
+            search_inp = playlist_dlg.locator("input#search-input, input[type='search'], input").first
+            if _is_visible_locator(search_inp, timeout_ms=500):
+                try:
+                    search_inp.fill(target, timeout=2_000)
+                    page.wait_for_timeout(600)
+                    match_state = _toggle_matching_checkbox()
+                except Exception:
+                    pass
+
+        if match_state == "not_found":
+            new_btn_re = re.compile(
+                r"^(new playlist|danh sách phát mới|create playlist|tạo danh sách phát)$",
+                flags=re.IGNORECASE,
+            )
+            clicked_new = _click_first_visible([
+                playlist_dlg.locator("#new-playlist-button, ytcp-button#new-playlist-button, .new-playlist-button").first,
+                playlist_dlg.get_by_role("button", name=new_btn_re).first,
+                playlist_dlg.locator("ytcp-button, button").filter(has_text=new_btn_re).first,
+            ], timeout_ms=3_000)
+            if not clicked_new:
+                page.keyboard.press("Escape")
+                return f"Could not find 'New playlist / Danh sách phát mới' button for {target!r}."
+
+            page.wait_for_timeout(600)
+            # Newer Studio UI opens an animated ytcp-text-menu ("Danh sách phát mới" / "New playlist").
+            # Click via DOM .click() on exact matching label so animation offsets cannot hit "Podcast mới".
+            clicked_submenu = bool(page.evaluate(
+                """() => {
+                    const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
+                    const re = /^(new playlist|danh sách phát mới)$/i;
+                    const visible = (el) => {
+                        const r = el.getBoundingClientRect();
+                        const s = getComputedStyle(el);
+                        return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+                    };
+                    const items = Array.from(
+                        document.querySelectorAll("ytcp-text-menu tp-yt-paper-item, ytcp-text-menu [role='menuitem']")
+                    ).filter(visible);
+                    for (const match of items.reverse()) {
+                        if (re.test(norm(match.innerText || match.textContent || ""))) {
+                            match.click();
+                            return true;
+                        }
+                    }
+                    return false;
+                }"""
+            ))
+            if clicked_submenu:
+                page.wait_for_timeout(700)
+
+            title_inp_locators = [
+                page.locator(
+                    "ytcp-playlist-creation-dialog #textbox[contenteditable='true'], "
+                    "ytcp-playlist-creation-dialog #textbox, "
+                    "ytcp-playlist-creation-dialog [role='textbox']"
+                ).first,
+                page.locator(
+                    "ytcp-playlist-creation-dialog textarea, ytcp-playlist-creation-dialog input, "
+                    "#create-playlist-form textarea, #create-playlist-form input"
+                ).first,
+                page.locator("ytcp-playlist-creation-dialog").get_by_role(
+                    "textbox", name=re.compile(r"title|tiêu đề|thêm tiêu đề|playlist|danh sách", re.IGNORECASE)
+                ).first,
+            ]
+            filled_name = False
+            select_all = "Meta+A" if sys.platform == "darwin" else "Control+A"
+            for inp in title_inp_locators:
+                if not _is_visible_locator(inp, timeout_ms=1_500):
+                    continue
+                try:
+                    inp.click(timeout=2_000)
+                    inp.press(select_all, timeout=1_000)
+                    inp.press("Backspace", timeout=1_000)
+                    inp.fill(target, timeout=3_000)
+                    filled_name = True
+                    break
+                except Exception:
+                    try:
+                        inp.click(timeout=2_000)
+                        inp.press(select_all, timeout=1_000)
+                        inp.press("Backspace", timeout=1_000)
+                        page.keyboard.insert_text(target)
+                        filled_name = True
+                        break
+                    except Exception:
+                        continue
+            if not filled_name:
+                page.evaluate(
+                    """() => {
+                        const closeSel = "ytcp-playlist-creation-dialog #close-button, ytcp-playlist-creation-dialog ytcp-icon-button, ytcp-playlist-dialog .done-button, ytcp-playlist-dialog #done-button";
+                        for (const btn of Array.from(document.querySelectorAll(closeSel))) {
+                            if (btn.getBoundingClientRect().width > 0) btn.click();
+                        }
+                    }"""
+                )
+                return f"Could not locate playlist title input when creating {target!r}."
+
+            page.wait_for_timeout(400)
+            create_re = re.compile(r"^(create|tạo)$", flags=re.IGNORECASE)
+            if not _click_first_visible([
+                page.locator(
+                    "ytcp-playlist-creation-dialog #create-button, "
+                    "ytcp-playlist-dialog #create-button, #create-playlist-form #create-button, "
+                    "ytcp-playlist-creation-dialog .create-playlist-button"
+                ).first,
+                page.locator("ytcp-playlist-creation-dialog, ytcp-playlist-dialog, tp-yt-paper-dialog, ytcp-dialog")
+                .get_by_role("button", name=create_re)
+                .last,
+                page.locator("ytcp-playlist-creation-dialog, ytcp-playlist-dialog, tp-yt-paper-dialog, ytcp-dialog")
+                .locator("ytcp-button, button")
+                .filter(has_text=create_re)
+                .last,
+            ], timeout_ms=4_000):
+                page.evaluate(
+                    """() => {
+                        const closeSel = "ytcp-playlist-creation-dialog #close-button, ytcp-playlist-creation-dialog ytcp-icon-button, ytcp-playlist-dialog .done-button, ytcp-playlist-dialog #done-button";
+                        for (const btn of Array.from(document.querySelectorAll(closeSel))) {
+                            if (btn.getBoundingClientRect().width > 0) btn.click();
+                        }
+                    }"""
+                )
+                return f"Could not click Create/Tạo button for playlist {target!r}."
+
+            # Wait for creation dialog to finish and close
+            cd_deadline = time.monotonic() + 8.0
+            while time.monotonic() < cd_deadline:
+                if not _is_visible_locator(page.locator("ytcp-playlist-creation-dialog").first, timeout_ms=250):
+                    break
+                page.wait_for_timeout(250)
+            page.wait_for_timeout(600)
+            match_state = _toggle_matching_checkbox()
+
+        done_re = re.compile(r"^(done|xong|save|lưu)$", flags=re.IGNORECASE)
+        clicked_done = _click_first_visible([
+            playlist_dlg.locator(".done-button, #done-button, ytcp-button.done-button").first,
+            playlist_dlg.get_by_role("button", name=done_re).last,
+            playlist_dlg.locator("ytcp-button, button").filter(has_text=done_re).last,
+            page.locator("ytcp-playlist-dialog .done-button, ytcp-playlist-dialog #done-button").last,
+        ], timeout_ms=4_000)
+        if not clicked_done:
+            page.keyboard.press("Escape")
+            return f"Could not click Done/Xong button after selecting playlist {target!r}."
+
+        page.wait_for_timeout(400)
+        return None
+    except Exception as exc:  # noqa: BLE001
+        try:
+            page.evaluate(
+                """() => {
+                    const closeSel = "ytcp-playlist-creation-dialog #close-button, ytcp-playlist-creation-dialog ytcp-icon-button, ytcp-playlist-dialog .done-button, ytcp-playlist-dialog #done-button";
+                    for (const btn of Array.from(document.querySelectorAll(closeSel))) {
+                        if (btn.getBoundingClientRect().width > 0) btn.click();
+                    }
+                }"""
+            )
+            page.keyboard.press("Escape")
+        except Exception:
+            pass
+        return f"Playlist selection skipped for {target!r}: {exc}"
 
 
 def _check_daily_upload_limit(page: Any) -> None:
@@ -1012,7 +1592,7 @@ def _open_show_more_and_fill_tags(page: Any, tags: list[str]) -> None:
 
 def _collect_dialog_text(page: Any) -> str:
     try:
-        return str(page.evaluate(
+        raw = str(page.evaluate(
             """() => {
                 const doc = globalThis.document;
                 if (!doc) return "";
@@ -1039,6 +1619,7 @@ def _collect_dialog_text(page: Any) -> str:
                 return Array.from(new Set(parts)).join("\\n");
             }"""
         ) or "")
+        return unicodedata.normalize("NFC", raw)
     except Exception:
         return ""
 
@@ -1055,7 +1636,9 @@ def _click_next_button(page: Any) -> bool:
                 const s = getComputedStyle(el);
                 return !el.hasAttribute("disabled") && el.getAttribute("aria-disabled") !== "true" && !el.classList.contains("disabled") && s.pointerEvents !== "none";
             };
-            const dialogs = Array.from(document.querySelectorAll("ytcp-uploads-dialog, ytcp-video-upload-dialog")).filter(visible);
+            const dialogs = Array.from(document.querySelectorAll(
+                "ytcp-uploads-dialog tp-yt-paper-dialog#dialog, ytcp-video-upload-dialog tp-yt-paper-dialog#dialog, ytcp-uploads-dialog, ytcp-video-upload-dialog"
+            )).filter(visible);
             const dlg = dialogs[dialogs.length - 1];
             if (!dlg) return false;
             const btn = Array.from(dlg.querySelectorAll("#next-button, ytcp-button#next-button, tp-yt-paper-button#next-button, button, ytcp-button"))
@@ -1112,15 +1695,18 @@ def _click_video_element_add_button(
                 return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
             };
             const enabled = (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-disabled") !== "true";
-            const dlg = Array.from(document.querySelectorAll("ytcp-uploads-dialog, ytcp-video-upload-dialog")).find(visible);
+            const dlg = Array.from(document.querySelectorAll(
+                "ytcp-uploads-dialog tp-yt-paper-dialog#dialog, ytcp-video-upload-dialog tp-yt-paper-dialog#dialog, ytcp-uploads-dialog, ytcp-video-upload-dialog"
+            )).find(visible) || document.querySelector("ytcp-uploads-dialog, ytcp-video-upload-dialog");
             if (!dlg) return false;
             const cards = Array.from(dlg.querySelectorAll("ytcp-video-upload-add-element, ytcp-video-elements-card, ytcp-card, [role='listitem'], section, div"))
-                .filter((el) => visible(el) && incPat.test(el.textContent || "") && !excPat.test(el.textContent || ""));
+                .filter((el) => visible(el) && incPat.test((el.textContent || "").normalize("NFC")) && !excPat.test((el.textContent || "").normalize("NFC")))
+                .sort((a, b) => a.getBoundingClientRect().height - b.getBoundingClientRect().height);
             for (const card of cards) {
                 const rect = card.getBoundingClientRect();
-                if (rect.height < 36 || rect.height > 200) continue;
+                if (rect.height < 36 || rect.height > 260) continue;
                 const btn = Array.from(card.querySelectorAll("button, ytcp-button, tp-yt-paper-button, [role='button']"))
-                    .find((b) => visible(b) && enabled(b) && addPat.test((b.textContent || "").trim()));
+                    .find((b) => visible(b) && enabled(b) && addPat.test((b.innerText || b.textContent || "").trim()));
                 if (btn) {
                     btn.scrollIntoView({ block: "center", inline: "center" });
                     btn.click();
@@ -1138,14 +1724,17 @@ def _handle_related_video(page: Any, query: str) -> str | None:
     try:
         clicked_add = _click_video_element_add_button(
             page,
-            r"add related video|related video|thêm video có liên quan|video có liên quan",
+            r"add related video|related video|thêm video có liên quan|video có liên quan|video liên quan",
             r"add subtitles?|thêm phụ đề",
         )
         if not clicked_add:
             return "Related video Add button was unavailable or disabled."
 
         page.wait_for_timeout(800)
-        picker_re = re.compile(r"select a specific video|choose a specific video|chọn một video cụ thể", flags=re.IGNORECASE)
+        picker_re = re.compile(
+            r"select a specific video|choose a specific video|chọn một video cụ thể|chọn video",
+            flags=re.IGNORECASE,
+        )
         picker = page.locator("tp-yt-paper-dialog, ytcp-dialog, ytcp-video-picker, [role='dialog']").filter(
             has_text=picker_re
         ).last
@@ -1165,7 +1754,7 @@ def _handle_related_video(page: Any, query: str) -> str | None:
             tile = picker.locator("ytcp-video-row, ytcp-video-list-cell-video, [role='option'], [role='row']").first
 
         if not _is_visible_locator(tile, timeout_ms=2_000):
-            _click_first_visible([picker.get_by_role("button", name=re.compile(r"cancel|close|hủy|đóng", re.IGNORECASE)).last])
+            _click_first_visible([picker.get_by_role("button", name=re.compile(r"cancel|close|hủy|huỷ|đóng", re.IGNORECASE)).last])
             return f"No selectable video found in Related video picker for query {query!r}."
 
         tile.click(timeout=3_000)
@@ -1238,7 +1827,13 @@ def _handle_subtitles_upload(page: Any, subtitles_path: Path) -> str | None:
         return f"Subtitles upload skipped: {exc}"
 
 
-def _select_visibility(page: Any, visibility: str, schedule_at: str | None) -> None:
+def _select_visibility(
+    page: Any,
+    visibility: str,
+    schedule_at: str | None,
+    *,
+    debug_dir: Path = DEBUG_DIR,
+) -> None:
     if visibility == "scheduled":
         selected = page.evaluate(
             """() => {
@@ -1261,7 +1856,7 @@ def _select_visibility(page: Any, visibility: str, schedule_at: str | None) -> N
             raise RuntimeError("Could not expand YouTube Schedule visibility panel.")
         page.wait_for_timeout(500)
         if schedule_at:
-            _fill_schedule_datetime(page, schedule_at)
+            _fill_schedule_datetime(page, schedule_at, debug_dir=debug_dir)
         return
 
     patterns = {
@@ -1301,29 +1896,347 @@ def _select_visibility(page: Any, visibility: str, schedule_at: str | None) -> N
     page.wait_for_timeout(400)
 
 
-def _fill_schedule_datetime(page: Any, schedule_at: str) -> None:
+EN_MONTH_ABBR = {
+    1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "May", 6: "Jun",
+    7: "Jul", 8: "Aug", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dec",
+}
+
+EN_MONTH_MAP = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+
+def parse_studio_date(raw: str, *, prefer_dmy: bool = True) -> tuple[int, int, int] | None:
+    """Parse bilingual (EN/VI) YouTube Studio date display into ``(year, month, day)``."""
+    text = re.sub(r"[\s\u00a0\u202f]+", " ", str(raw or "")).strip()
+    if not text:
+        return None
+
+    year = month = day = None
+
+    # Vietnamese: "10 thg 12, 2026" | "10 thg 12 2026" | "10 tháng 12, 2026"
+    m_vi = re.match(r"^(\d{1,2})\s+(?:thg|tháng)\s+(\d{1,2}),?\s+(\d{4})$", text, flags=re.IGNORECASE)
+    if m_vi:
+        day, month, year = int(m_vi.group(1)), int(m_vi.group(2)), int(m_vi.group(3))
+    else:
+        # ISO: "2026-12-10"
+        m_iso = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})$", text)
+        if m_iso:
+            year, month, day = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
+        else:
+            # English Month Day, Year: "Dec 10, 2026" | "December 10 2026"
+            m_en_mdy = re.match(r"^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$", text)
+            if m_en_mdy and m_en_mdy.group(1).lower() in EN_MONTH_MAP:
+                month = EN_MONTH_MAP[m_en_mdy.group(1).lower()]
+                day = int(m_en_mdy.group(2))
+                year = int(m_en_mdy.group(3))
+            else:
+                # English Day Month Year: "10 Dec 2026"
+                m_en_dmy = re.match(r"^(\d{1,2})\s+([A-Za-z]+)\.?,?\s+(\d{4})$", text)
+                if m_en_dmy and m_en_dmy.group(2).lower() in EN_MONTH_MAP:
+                    day = int(m_en_dmy.group(1))
+                    month = EN_MONTH_MAP[m_en_dmy.group(2).lower()]
+                    year = int(m_en_dmy.group(3))
+                else:
+                    # Numeric: "10/12/2026" | "12/10/2026" | "10-12-2026"
+                    m_num = re.match(r"^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$", text)
+                    if m_num:
+                        a, b, year = int(m_num.group(1)), int(m_num.group(2)), int(m_num.group(3))
+                        if a > 12 and 1 <= b <= 12:
+                            day, month = a, b
+                        elif b > 12 and 1 <= a <= 12:
+                            month, day = a, b
+                        elif prefer_dmy:
+                            day, month = a, b
+                        else:
+                            month, day = a, b
+
+    if year is None or month is None or day is None:
+        return None
+    try:
+        datetime(year, month, day)
+    except ValueError:
+        return None
+    return (year, month, day)
+
+
+def parse_studio_time(raw: str) -> tuple[int, int] | None:
+    """Parse 24h or 12h (EN/VI) YouTube Studio time string into ``(hour_24, minute)``."""
+    text = re.sub(r"[\s\u00a0\u202f]+", " ", str(raw or "")).strip()
+    if not text:
+        return None
+    m = re.match(r"^(\d{1,2}):(\d{2})(?:\s*(AM|PM|SA|CH))?$", text, flags=re.IGNORECASE)
+    if not m:
+        return None
+    hour = int(m.group(1))
+    minute = int(m.group(2))
+    ampm = (m.group(3) or "").upper()
+    if not (0 <= minute <= 59):
+        return None
+    if ampm:
+        if not (1 <= hour <= 12):
+            return None
+        if ampm in ("AM", "SA"):
+            hour = 0 if hour == 12 else hour
+        else:
+            hour = 12 if hour == 12 else hour + 12
+    else:
+        if not (0 <= hour <= 23):
+            return None
+    return (hour, minute)
+
+
+def format_schedule_date_candidates(
+    dt: datetime,
+    existing_text: str = "",
+    *,
+    is_vi: bool | None = None,
+) -> list[str]:
+    """Generate ordered date strings matching the existing YouTube Studio UI format first."""
+    existing = re.sub(r"[\s\u00a0\u202f]+", " ", (existing_text or "")).strip()
+    vi_thg_comma = f"{dt.day} thg {dt.month}, {dt.year}"
+    vi_thg_nocomma = f"{dt.day} thg {dt.month} {dt.year}"
+    vi_thang_comma = f"{dt.day} tháng {dt.month}, {dt.year}"
+    en_mdy = f"{EN_MONTH_ABBR[dt.month]} {dt.day}, {dt.year}"
+    en_dmy = f"{dt.day} {EN_MONTH_ABBR[dt.month]} {dt.year}"
+    dmy_slash_pad = f"{dt.day:02d}/{dt.month:02d}/{dt.year}"
+    dmy_slash = f"{dt.day}/{dt.month}/{dt.year}"
+    mdy_slash_pad = f"{dt.month:02d}/{dt.day:02d}/{dt.year}"
+    mdy_slash = f"{dt.month}/{dt.day}/{dt.year}"
+    iso = dt.strftime("%Y-%m-%d")
+
+    ordered: list[str] = []
+    if re.search(r"\bthg\b", existing, flags=re.IGNORECASE):
+        ordered.extend(
+            [vi_thg_comma, vi_thg_nocomma] if "," in existing else [vi_thg_nocomma, vi_thg_comma]
+        )
+        ordered.extend([dmy_slash_pad, en_mdy, iso])
+    elif re.search(r"\btháng\b", existing, flags=re.IGNORECASE):
+        ordered.extend([vi_thang_comma, vi_thg_comma, dmy_slash_pad, en_mdy, iso])
+    elif re.match(r"^\d{4}-\d{1,2}-\d{1,2}$", existing):
+        ordered.extend([iso, en_mdy, vi_thg_comma, dmy_slash_pad])
+    elif re.match(r"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}$", existing):
+        sep_m = re.search(r"[/.\-]", existing)
+        sep = sep_m.group(0) if sep_m else "/"
+        parts = re.split(r"[/.\-]", existing)
+        a, b = int(parts[0]), int(parts[1])
+        use_dmy = (a > 12) or (not (b > 12) and (is_vi is not False))
+        padded = len(parts[0]) == 2 or len(parts[1]) == 2
+        if use_dmy:
+            primary = (
+                f"{dt.day:02d}{sep}{dt.month:02d}{sep}{dt.year}"
+                if padded
+                else f"{dt.day}{sep}{dt.month}{sep}{dt.year}"
+            )
+            ordered.extend([primary, dmy_slash_pad, dmy_slash, vi_thg_comma, en_mdy, iso])
+        else:
+            primary = (
+                f"{dt.month:02d}{sep}{dt.day:02d}{sep}{dt.year}"
+                if padded
+                else f"{dt.month}{sep}{dt.day}{sep}{dt.year}"
+            )
+            ordered.extend([primary, mdy_slash_pad, mdy_slash, en_mdy, dmy_slash_pad, iso])
+    elif re.match(r"^\d{1,2}\s+[A-Za-z]+\.?,?\s+\d{4}$", existing):
+        ordered.extend([en_dmy, en_mdy, vi_thg_comma, dmy_slash_pad, iso])
+    elif re.match(r"^[A-Za-z]+\.?\s+\d{1,2},?\s+\d{4}$", existing):
+        ordered.extend([en_mdy, en_dmy, vi_thg_comma, mdy_slash_pad, iso])
+    elif is_vi:
+        ordered.extend([vi_thg_comma, dmy_slash_pad, vi_thg_nocomma, en_mdy, iso])
+    else:
+        ordered.extend([en_mdy, vi_thg_comma, dmy_slash_pad, en_dmy, iso])
+
+    deduped: list[str] = []
+    for item in ordered:
+        if item not in deduped:
+            deduped.append(item)
+    return deduped
+
+
+def format_schedule_time_candidates(dt: datetime, existing_text: str = "") -> list[str]:
+    """Generate ordered 24h/12h time strings matching the existing YouTube Studio UI format first."""
+    existing = re.sub(r"[\s\u00a0\u202f]+", " ", (existing_text or "")).strip().upper()
+    h12 = dt.hour % 12 or 12
+    ampm = "AM" if dt.hour < 12 else "PM"
+    vi_ampm = "SA" if dt.hour < 12 else "CH"
+    t24_pad = f"{dt.hour:02d}:{dt.minute:02d}"
+    t24_nopad = f"{dt.hour}:{dt.minute:02d}"
+    t12_nopad = f"{h12}:{dt.minute:02d} {ampm}"
+    t12_pad = f"{h12:02d}:{dt.minute:02d} {ampm}"
+    t12_vi = f"{h12}:{dt.minute:02d} {vi_ampm}"
+
+    if "SA" in existing or "CH" in existing:
+        ordered = [t12_vi, t12_nopad, t24_pad, t12_pad]
+    elif "AM" in existing or "PM" in existing:
+        ordered = [t12_nopad, t12_pad, t24_pad]
+    else:
+        ordered = [t24_pad, t24_nopad, t12_nopad, t12_pad]
+
+    deduped: list[str] = []
+    for item in ordered:
+        if item not in deduped:
+            deduped.append(item)
+    return deduped
+
+
+def _read_scheduler_state(page: Any) -> dict[str, Any]:
+    try:
+        state = page.evaluate(
+            """() => {
+                const doc = globalThis.document;
+                if (!doc) return {};
+                const visible = (el) => {
+                    if (!el || !el.getBoundingClientRect) return false;
+                    const r = el.getBoundingClientRect();
+                    const s = getComputedStyle(el);
+                    return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+                };
+                const sched = Array.from(doc.querySelectorAll("ytcp-visibility-scheduler, ytcp-datetime-picker")).find(visible)
+                    || doc.querySelector("ytcp-visibility-scheduler, ytcp-datetime-picker");
+                const scope = sched || doc;
+                const dateTrigger = scope.querySelector("#datepicker-trigger, ytcp-text-dropdown-trigger");
+                let dateText = dateTrigger ? (dateTrigger.innerText || dateTrigger.textContent || "").replace(/\\s+/g, " ").trim() : "";
+                const inputs = Array.from(scope.querySelectorAll("input"));
+                let timeText = "";
+                for (const inp of inputs) {
+                    const val = (inp.value || "").replace(/\\s+/g, " ").trim();
+                    if (/\\d{1,2}:\\d{2}/.test(val)) {
+                        timeText = val;
+                    } else if (!dateText && val) {
+                        dateText = val;
+                    }
+                }
+                const lang = (doc.documentElement && doc.documentElement.lang) ? String(doc.documentElement.lang) : "";
+                const bodyTxt = sched ? (sched.innerText || "") : (doc.body ? doc.body.innerText || "" : "");
+                const isVi = /^vi/i.test(lang) || /\\bthg\\b|tháng|lên lịch|chế độ hiển thị/i.test(dateText + " " + bodyTxt);
+                return { date_text: dateText, time_text: timeText, lang, is_vi: isVi };
+            }"""
+        )
+        return state if isinstance(state, dict) else {}
+    except Exception:
+        return {}
+
+
+def _select_calendar_day_fallback(page: Any, dt: datetime) -> bool:
+    """Fallback calendar popup selector if typing into ytcp-date-picker input does not commit."""
+    target_iso = dt.strftime("%Y-%m-%d")
+    month_name_en = EN_MONTH_ABBR[dt.month]
+    try:
+        clicked = bool(page.evaluate(
+            """([targetIso, dayStr, monthNumStr, monthEn, yearStr]) => {
+                const visible = (el) => {
+                    const r = el.getBoundingClientRect();
+                    const s = getComputedStyle(el);
+                    return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+                };
+                const pickers = Array.from(document.querySelectorAll("ytcp-date-picker, ytcp-date-picker-dialog, tp-yt-paper-dialog")).filter(visible);
+                for (const picker of pickers) {
+                    const cells = Array.from(picker.querySelectorAll("[data-date], [aria-label], td button, .calendar-day, button"));
+                    for (const cell of cells) {
+                        if (!visible(cell)) continue;
+                        const dataDate = cell.getAttribute("data-date") || "";
+                        const aria = (cell.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
+                        if (dataDate === targetIso) {
+                            cell.click();
+                            return true;
+                        }
+                        if (aria && aria.includes(yearStr) && aria.includes(dayStr)
+                            && (aria.toLowerCase().includes(monthEn.toLowerCase()) || aria.includes("thg " + monthNumStr) || aria.includes("tháng " + monthNumStr))) {
+                            cell.click();
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }""",
+            [target_iso, str(dt.day), str(dt.month), month_name_en, str(dt.year)],
+        ))
+        if clicked:
+            page.wait_for_timeout(400)
+        return clicked
+    except Exception:
+        return False
+
+
+def _fill_schedule_datetime(
+    page: Any,
+    schedule_at: str,
+    *,
+    debug_dir: Path = DEBUG_DIR,
+) -> None:
     dt = datetime.fromisoformat(schedule_at.strip().replace("Z", "+00:00"))
     if dt.tzinfo is not None:
         dt = dt.astimezone()
-    date_en = f"{dt.strftime('%b')} {dt.day}, {dt.year}"
-    date_iso = dt.strftime("%Y-%m-%d")
-    time_12 = dt.strftime("%I:%M %p").lstrip("0")
-    time_24 = dt.strftime("%H:%M")
+    target_date = (dt.year, dt.month, dt.day)
+    target_time = (dt.hour, dt.minute)
 
-    # Set date picker input if present
-    date_trigger = page.locator("ytcp-datetime-picker ytcp-text-dropdown-trigger, ytcp-visibility-scheduler ytcp-text-dropdown-trigger").first
-    if _is_visible_locator(date_trigger, timeout_ms=2_000):
-        date_trigger.click(timeout=2_000)
-        page.wait_for_timeout(300)
-        date_input = page.locator("ytcp-date-picker input, ytcp-date-picker-dialog input").first
+    initial_state = _read_scheduler_state(page)
+    existing_date = str(initial_state.get("date_text") or "")
+    existing_time = str(initial_state.get("time_text") or "")
+    is_vi = bool(initial_state.get("is_vi"))
+    prefer_dmy = is_vi or bool(re.search(r"\bthg\b|tháng", existing_date, flags=re.IGNORECASE))
+
+    date_candidates = format_schedule_date_candidates(dt, existing_date, is_vi=is_vi)
+    time_candidates = format_schedule_time_candidates(dt, existing_time)
+
+    # 1. Set Date cleanly (with fallback to date-picker input / calendar day selection)
+    if parse_studio_date(existing_date, prefer_dmy=prefer_dmy) != target_date:
+        date_set = False
+        date_trigger = page.locator(
+            "ytcp-visibility-scheduler #datepicker-trigger, "
+            "ytcp-datetime-picker #datepicker-trigger, "
+            "ytcp-datetime-picker ytcp-text-dropdown-trigger, "
+            "ytcp-visibility-scheduler ytcp-text-dropdown-trigger"
+        ).first
+        if _is_visible_locator(date_trigger, timeout_ms=2_000):
+            date_trigger.click(timeout=2_000)
+            page.wait_for_timeout(300)
+
+        date_input = page.locator(
+            "ytcp-date-picker input, ytcp-date-picker-dialog input, "
+            "tp-yt-paper-dialog ytcp-date-picker input, "
+            "ytcp-visibility-scheduler input[aria-label*='date' i], "
+            "ytcp-visibility-scheduler input[aria-label*='ngày' i]"
+        ).first
         if _is_visible_locator(date_input, timeout_ms=1_500):
-            date_input.fill(date_en, timeout=2_000)
-            page.keyboard.press("Enter")
-            page.wait_for_timeout(400)
+            select_all = "Meta+A" if sys.platform == "darwin" else "Control+A"
+            for date_cand in date_candidates:
+                try:
+                    date_input.click(timeout=1_500)
+                    date_input.press(select_all, timeout=1_000)
+                    date_input.press("Backspace", timeout=1_000)
+                except Exception:
+                    pass
+                date_input.fill(date_cand, timeout=2_000)
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(350)
+                cur_state = _read_scheduler_state(page)
+                if parse_studio_date(str(cur_state.get("date_text") or ""), prefer_dmy=prefer_dmy) == target_date:
+                    date_set = True
+                    break
 
-    # Set time input inside scheduler
-    time_inputs = page.locator("ytcp-datetime-picker input, ytcp-visibility-scheduler input").all()
-    for inp in time_inputs:
+        if not date_set:
+            _select_calendar_day_fallback(page, dt)
+
+    # 2. Set Time cleanly (typing or selecting dropdown option)
+    time_input_locators = [
+        page.locator("ytcp-visibility-scheduler ytcp-time-of-day-picker input, ytcp-datetime-picker ytcp-time-of-day-picker input").first,
+    ]
+    try:
+        all_sched_inputs = page.locator("ytcp-visibility-scheduler input, ytcp-datetime-picker input").all()
+    except Exception:
+        all_sched_inputs = []
+    for inp in all_sched_inputs:
         if not _is_visible_locator(inp, timeout_ms=400):
             continue
         val = ""
@@ -1331,14 +2244,97 @@ def _fill_schedule_datetime(page: Any, schedule_at: str) -> None:
             val = inp.input_value(timeout=500)
         except Exception:
             val = ""
-        if ":" in val or "AM" in val.upper() or "PM" in val.upper():
-            inp.click(timeout=1_500)
-            inp.fill(time_12 if ("AM" in val.upper() or "PM" in val.upper()) else time_24, timeout=2_000)
-            page.keyboard.press("Enter")
-            page.wait_for_timeout(400)
+        if ":" in val or any(tok in val.upper() for tok in ("AM", "PM", "SA", "CH")):
+            time_input_locators.insert(0, inp)
             break
-    else:
-        raise RuntimeError(f"Could not set schedule time ({date_iso} {time_24}) in YouTube scheduler.")
+
+    time_set = False
+    select_all = "Meta+A" if sys.platform == "darwin" else "Control+A"
+    for time_inp in time_input_locators:
+        if not _is_visible_locator(time_inp, timeout_ms=800):
+            continue
+        for time_cand in time_candidates:
+            try:
+                time_inp.click(timeout=1_500)
+                time_inp.press(select_all, timeout=1_000)
+                time_inp.press("Backspace", timeout=1_000)
+            except Exception:
+                pass
+            time_inp.fill(time_cand, timeout=2_000)
+            page.wait_for_timeout(200)
+
+            # Check if a dropdown option matches target time
+            option_clicked = bool(page.evaluate(
+                """(cand) => {
+                    const norm = (s) => (s || "").replace(/[\\s\\u00a0\\u202f]+/g, " ").trim().toLowerCase();
+                    const want = norm(cand);
+                    const opts = Array.from(document.querySelectorAll("ytcp-time-of-day-picker tp-yt-paper-item, tp-yt-paper-dialog tp-yt-paper-item, [role='option']"));
+                    for (const opt of opts) {
+                        const r = opt.getBoundingClientRect();
+                        const s = getComputedStyle(opt);
+                        if (r.width <= 0 || r.height <= 0 || s.display === "none") continue;
+                        if (norm(opt.innerText || opt.textContent || "") === want) {
+                            opt.scrollIntoView({ block: "center" });
+                            opt.click();
+                            return true;
+                        }
+                    }
+                    return false;
+                }""",
+                time_cand,
+            ))
+            if not option_clicked:
+                page.keyboard.press("Enter")
+                page.keyboard.press("Tab")
+            page.wait_for_timeout(350)
+
+            cur_state = _read_scheduler_state(page)
+            if parse_studio_time(str(cur_state.get("time_text") or "")) == target_time:
+                time_set = True
+                break
+        if time_set:
+            break
+
+    # 3. Read back displayed date and time on ytcp-visibility-scheduler and fail-fast on mismatch
+    page.wait_for_timeout(300)
+    final_state = _read_scheduler_state(page)
+    raw_date = str(final_state.get("date_text") or "")
+    raw_time = str(final_state.get("time_text") or "")
+    final_prefer_dmy = prefer_dmy or bool(final_state.get("is_vi"))
+    got_date = parse_studio_date(raw_date, prefer_dmy=final_prefer_dmy)
+    got_time = parse_studio_time(raw_time)
+
+    if got_date != target_date or got_time != target_time:
+        shot = save_debug_screenshot(page, "schedule-datetime-mismatch", debug_dir)
+        shot_note = f" (screenshot: {shot})" if shot else ""
+        raise RuntimeError(
+            f"Schedule datetime verification mismatch on ytcp-visibility-scheduler: "
+            f"expected {dt.strftime('%Y-%m-%d %H:%M')}, got date={raw_date!r} ({got_date}) "
+            f"time={raw_time!r} ({got_time}){shot_note}"
+        )
+
+
+def _read_upload_progress_label(page: Any) -> str:
+    """Read the footer upload/processing status label inside ytcp-uploads-dialog."""
+    try:
+        raw = str(page.evaluate(
+            """() => {
+                const dlg = document.querySelector("ytcp-uploads-dialog, ytcp-video-upload-dialog");
+                if (!dlg) return "";
+                const nodes = Array.from(dlg.querySelectorAll(
+                    "ytcp-video-upload-progress, .progress-label, #progress-status-text, .left-button-area span"
+                ));
+                const parts = [];
+                for (const el of nodes) {
+                    const t = (el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim();
+                    if (t) parts.push(t);
+                }
+                return Array.from(new Set(parts)).join(" | ");
+            }"""
+        ) or "")
+        return unicodedata.normalize("NFC", raw)
+    except Exception:
+        return ""
 
 
 def _wait_for_upload_complete(
@@ -1348,45 +2344,55 @@ def _wait_for_upload_complete(
 ) -> None:
     """Wait until video transfer reaches 100% / ready to save/publish."""
     complete_re = re.compile(
-        r"(?:^|[^\d])100%(?!\d)|upload(?: is)? complete|upload completed|checks complete|"
-        r"processing (?:hd|sd|version|complete)|đã tải lên\s*100%|tải lên hoàn tất|kiểm tra hoàn tất",
+        r"upload(?: is)? complete|upload completed|checks complete|"
+        r"processing (?:hd|sd|4k|version|complete)|"
+        r"(?:uploaded|đã tải lên|đã tải được)\s*100%|100%\s*(?:uploaded|đã tải)|"
+        r"đã tải (?:video )?xong|tải lên hoàn tất|kiểm tra hoàn tất|"
+        r"đã kiểm tra xong|không (?:tìm|phát hiện) thấy vấn đề nào|"
+        r"không phát hiện vấn đề nào|đang xử lý (?:bản |độ phân giải )?(?:sd|hd|4k)|"
+        r"đã hoàn tất quá trình (?:tải lên|xử lý)",
         flags=re.IGNORECASE,
     )
     active_re = re.compile(
         r"uploading\s*\d*%?|still uploading|upload in progress|after the file is uploaded|"
-        r"đang tải lên|vẫn đang tải",
+        r"đang tải(?:\s+video)?\s+lên|vẫn đang tải|"
+        r"đã tải (?:được|lên)\s*(?!100\b)\d+%|còn\s*(?:chưa đầy\s*)?\d+\s*(?:giây|phút|giờ)|"
+        r"sau khi video được tải lên",
         flags=re.IGNORECASE,
     )
     failed_re = re.compile(
-        r"processing (?:has )?(?:abandoned|stopped|failed)|unable to process|đã ngừng xử lý",
+        r"processing (?:has )?(?:abandoned|stopped|failed)|unable to process|"
+        r"đã ngừng xử lý|không tải được video lên|quá trình tải lên bị gián đoạn",
         flags=re.IGNORECASE,
     )
 
     deadline = time.monotonic() + timeout_s
     last_change_at = time.monotonic()
     last_sig = ""
+    last_logged_progress = ""
     while time.monotonic() < deadline:
         text = _collect_dialog_text(page)
-        if failed_re.search(text):
-            raise RuntimeError(f"YouTube upload/processing failed: {text[:240]}")
-        if complete_re.search(text) and not active_re.search(text):
+        progress_label = _read_upload_progress_label(page)
+        status_text = f"{progress_label}\n{text}" if progress_label else text
+        if failed_re.search(status_text):
+            raise RuntimeError(f"YouTube upload/processing failed: {(progress_label or text)[:240]}")
+
+        is_active = bool(active_re.search(progress_label or status_text))
+        if progress_label and progress_label != last_logged_progress:
+            last_logged_progress = progress_label
+            _log(f"upload progress: {progress_label[:160]}")
+
+        if complete_re.search(progress_label or status_text) and not is_active:
             return
-        if not active_re.search(text) and extract_youtube_video_id(find_youtube_view_url(page)):
-            # Also check if done-button is enabled when no active upload text appears
-            done_enabled = page.evaluate(
-                """() => {
-                    const btn = document.querySelector("ytcp-uploads-dialog #done-button, ytcp-video-upload-dialog #done-button");
-                    return Boolean(btn && !btn.hasAttribute("disabled") && btn.getAttribute("aria-disabled") !== "true");
-                }"""
-            )
-            if done_enabled and "0%" not in text:
-                return
-        sig = text[:500]
+
+        sig = hashlib.sha256(status_text.encode("utf-8", errors="replace")).hexdigest()
         if sig != last_sig:
             last_sig = sig
             last_change_at = time.monotonic()
         if time.monotonic() - last_change_at > stall_timeout_s:
-            raise RuntimeError(f"YouTube upload stalled for >{int(stall_timeout_s)}s: {text[:240]}")
+            raise RuntimeError(
+                f"YouTube upload stalled for >{int(stall_timeout_s)}s: {(progress_label or text)[:240]}"
+            )
         page.wait_for_timeout(2_000)
     raise RuntimeError(f"Timed out waiting for YouTube upload 100% after {int(timeout_s)}s.")
 
@@ -1421,6 +2427,26 @@ def find_youtube_view_url(page: Any) -> str | None:
         return None
 
 
+def _is_upload_dialog_open(page: Any) -> bool:
+    try:
+        return bool(page.evaluate(
+            """() => {
+                const visible = (el) => {
+                    const r = el.getBoundingClientRect();
+                    const s = getComputedStyle(el);
+                    return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+                };
+                const inner = Array.from(document.querySelectorAll(
+                    "ytcp-uploads-dialog tp-yt-paper-dialog#dialog, ytcp-video-upload-dialog tp-yt-paper-dialog#dialog"
+                ));
+                if (inner.length) return inner.some(visible);
+                return Array.from(document.querySelectorAll("ytcp-uploads-dialog, ytcp-video-upload-dialog")).some(visible);
+            }"""
+        ))
+    except Exception:
+        return False
+
+
 def _click_final_action_and_confirm(page: Any, visibility: str) -> str | None:
     label_map = {
         "public": re.compile(r"^(publish|post|xuất bản|đăng)$", flags=re.IGNORECASE),
@@ -1437,41 +2463,57 @@ def _click_final_action_and_confirm(page: Any, visibility: str) -> str | None:
         raise RuntimeError(f"Could not click final '{visibility}' action button (#done-button).")
 
     if visibility == "scheduled":
+        page.wait_for_timeout(800)
         warning_dlg = page.locator("ytcp-dialog, tp-yt-paper-dialog, [role='dialog']").filter(
-            has_text=re.compile(r"still checking your content|vẫn đang kiểm tra nội dung", re.IGNORECASE)
+            has_text=re.compile(
+                r"still checking your content|still uploading|vẫn đang kiểm tra|chúng tôi vẫn đang kiểm tra|vẫn đang tải lên",
+                re.IGNORECASE,
+            )
         ).last
         if _is_visible_locator(warning_dlg, timeout_ms=2_500):
             _click_first_visible([
-                warning_dlg.get_by_role("button", name=re.compile(r"^(got it|ok|đã hiểu)$", re.IGNORECASE)).last
+                warning_dlg.get_by_role("button", name=re.compile(r"^(got it|ok|schedule|đã hiểu|lên lịch)$", re.IGNORECASE)).last,
+                warning_dlg.locator("ytcp-button, button").filter(
+                    has_text=re.compile(r"^(got it|ok|schedule|đã hiểu|lên lịch)$", re.IGNORECASE)
+                ).last,
             ])
-            page.wait_for_timeout(500)
-            _click_first_visible([
-                page.locator("ytcp-uploads-dialog #done-button, ytcp-video-upload-dialog #done-button").first,
-            ], timeout_ms=5_000)
+            page.wait_for_timeout(600)
+            if _is_upload_dialog_open(page):
+                _click_first_visible([
+                    page.locator("ytcp-uploads-dialog #done-button, ytcp-video-upload-dialog #done-button").first,
+                ], timeout_ms=3_000)
 
     final_re = re.compile(
-        r"video published|video scheduled|has been scheduled|saved|đã lưu|đã xuất bản|đã lên lịch",
+        r"video published|video scheduled|has been scheduled|saved|"
+        r"đã lưu|đã xuất bản|đã lên lịch|video sẽ được chuyển sang chế độ công khai|sẽ phát hành",
         flags=re.IGNORECASE,
     )
-    deadline = time.monotonic() + 45.0
+    deadline = time.monotonic() + 60.0
     view_url: str | None = None
+    confirmed = False
     while time.monotonic() < deadline:
         view_url = find_youtube_view_url(page) or view_url
         body_text = ""
         try:
-            body_text = page.locator("body").inner_text(timeout=1_000)
+            body_text = unicodedata.normalize("NFC", page.locator("body").inner_text(timeout=1_000))
         except Exception:
             pass
-        if view_url and final_re.search(body_text):
-            break
-        dialog_open = _is_visible_locator(
-            page.locator("ytcp-uploads-dialog, ytcp-video-upload-dialog").first,
-            timeout_ms=300,
+        share_open = _is_visible_locator(
+            page.locator("ytcp-video-share-dialog tp-yt-paper-dialog, ytcp-post-publish-dialog tp-yt-paper-dialog, ytcp-video-share-dialog, ytcp-post-publish-dialog").first,
+            timeout_ms=250,
         )
-        if not dialog_open and view_url:
+        dialog_open = _is_upload_dialog_open(page)
+        if final_re.search(body_text) or share_open or not dialog_open:
+            confirmed = True
             break
         page.wait_for_timeout(500)
 
+    if not confirmed:
+        raise RuntimeError(
+            f"Timed out waiting for YouTube Studio to confirm '{visibility}' publish/schedule (upload dialog stayed open)."
+        )
+
+    page.wait_for_timeout(1_200)
     # Dismiss share confirmation dialog if shown so tab stays tidy before closing
     _click_first_visible([
         page.locator("ytcp-video-share-dialog #close-button, ytcp-post-publish-dialog #close-button").last,
@@ -1536,10 +2578,30 @@ def run_upload(
                 attempts=3,
                 debug_dir=debug_dir,
             )
+            channel_guard_info = retry_ui_step(
+                page,
+                "verify_target_channel",
+                lambda: ensure_target_channel_active(
+                    page,
+                    target_channel_id=job.target_channel_id,
+                    target_channel_name=job.target_channel_name,
+                    forbidden_channel_ids=job.forbidden_channel_ids,
+                    debug_dir=debug_dir,
+                ),
+                attempts=2,
+                debug_dir=debug_dir,
+            )
+            studio_state["channel_id"] = channel_guard_info["channel_id"]
+            studio_state["channel_name"] = channel_guard_info.get("channel_name")
+
             surface_method = retry_ui_step(
                 page,
                 "open_upload_dialog",
-                lambda: open_upload_dialog(page, debug_dir=debug_dir),
+                lambda: open_upload_dialog(
+                    page,
+                    debug_dir=debug_dir,
+                    channel_id=channel_guard_info.get("channel_id"),
+                ),
                 attempts=3,
                 debug_dir=debug_dir,
             )
@@ -1552,6 +2614,11 @@ def run_upload(
                     "cdp_url": cdp_url,
                     "profile_dir": str(profile_dir),
                     "studio": studio_state,
+                    "active_channel_id": channel_guard_info["channel_id"],
+                    "active_channel_name": channel_guard_info.get("channel_name"),
+                    "channel_verified": True,
+                    "channel_guard": channel_guard_info,
+                    "playlist": job.playlist,
                     "upload_surface_detected": True,
                     "upload_surface_ready": True,
                     "upload_surface_method": surface_method,
@@ -1572,6 +2639,7 @@ def run_upload(
                     "job": job.to_summary(),
                 }
 
+            _verify_active_channel_on_page(page, job, stage="before-attach", debug_dir=debug_dir)
             retry_ui_step(
                 page,
                 "attach_video_file",
@@ -1609,6 +2677,10 @@ def run_upload(
                     attempts=3,
                     debug_dir=debug_dir,
                 )
+            if job.playlist:
+                warn = _select_or_create_playlist(page, job.playlist)
+                if warn:
+                    warnings.append(warn)
             if job.tags:
                 retry_ui_step(
                     page,
@@ -1623,7 +2695,11 @@ def run_upload(
                 "advance_to_video_elements",
                 lambda: _advance_wizard_step(
                     page,
-                    re.compile(r"add subtitles|end screen|add cards|related video|thêm phụ đề|màn hình kết thúc", re.IGNORECASE),
+                    re.compile(
+                        r"add subtitles|end screen|add cards|related video|video elements|"
+                        r"thêm phụ đề|phụ đề|màn hình kết thúc|các thành phần của video|video có liên quan|video liên quan",
+                        re.IGNORECASE,
+                    ),
                     "Video elements",
                 ),
                 attempts=3,
@@ -1664,12 +2740,13 @@ def run_upload(
             retry_ui_step(
                 page,
                 "select_visibility",
-                lambda: _select_visibility(page, job.visibility, job.schedule_at),
+                lambda: _select_visibility(page, job.visibility, job.schedule_at, debug_dir=debug_dir),
                 attempts=3,
                 debug_dir=debug_dir,
             )
 
             _wait_for_upload_complete(page)
+            _verify_active_channel_on_page(page, job, stage="before-finalize", debug_dir=debug_dir)
             view_url = retry_ui_step(
                 page,
                 "finalize_publish",
@@ -1685,6 +2762,10 @@ def run_upload(
                 "video_id": video_id,
                 "video_url": video_url,
                 "studio_url": _safe_page_url(page),
+                "active_channel_id": channel_guard_info["channel_id"],
+                "active_channel_name": channel_guard_info.get("channel_name"),
+                "channel_verified": True,
+                "playlist": job.playlist,
                 "visibility": job.visibility,
                 "schedule_at": job.schedule_at,
                 "warnings": warnings,
@@ -1729,6 +2810,27 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="YouTube publish visibility (default: private)",
     )
     parser.add_argument("--schedule-at", help="ISO-8601 datetime when --visibility=scheduled")
+    parser.add_argument(
+        "--target-channel-id",
+        default=DEFAULT_TARGET_CHANNEL_ID,
+        help=f"Required active YouTube channel ID (default: {DEFAULT_TARGET_CHANNEL_ID})",
+    )
+    parser.add_argument(
+        "--target-channel-name",
+        default=DEFAULT_TARGET_CHANNEL_NAME,
+        help=f"Expected active YouTube channel name (default: {DEFAULT_TARGET_CHANNEL_NAME})",
+    )
+    parser.add_argument(
+        "--forbidden-channel-ids",
+        nargs="+",
+        default=list(DEFAULT_FORBIDDEN_CHANNEL_IDS),
+        help="Channel IDs hard-blocked from upload (comma or space separated)",
+    )
+    parser.add_argument(
+        "--playlist",
+        default=None,
+        help="Optional YouTube playlist name to select or create in Details step",
+    )
     parser.add_argument("--profile", default=DEFAULT_PROFILE, help="Chrome profile name or path (default: life)")
     parser.add_argument("--port", type=int, default=DEFAULT_CDP_PORT, help=f"CDP port (default: {DEFAULT_CDP_PORT})")
     parser.add_argument("--dry-run", action="store_true", help="Verify metadata, CDP attach, and Studio upload surface without uploading")
@@ -1785,6 +2887,27 @@ def build_job_from_args(args: argparse.Namespace) -> UploadJob:
         raise ValueError(f"--schedule-at cannot be combined with --visibility={visibility}")
     job.visibility = visibility
     job.schedule_at = args.schedule_at.strip() if args.schedule_at else None
+
+    target_channel_id = getattr(args, "target_channel_id", DEFAULT_TARGET_CHANNEL_ID)
+    target_channel_name = getattr(args, "target_channel_name", DEFAULT_TARGET_CHANNEL_NAME)
+    raw_forbidden = getattr(args, "forbidden_channel_ids", DEFAULT_FORBIDDEN_CHANNEL_IDS)
+    if isinstance(raw_forbidden, str):
+        raw_forbidden = [raw_forbidden]
+    forbidden_list: list[str] = []
+    for item in raw_forbidden or ():
+        for part in str(item).split(","):
+            cleaned = part.strip()
+            if cleaned and cleaned not in forbidden_list:
+                forbidden_list.append(cleaned)
+    for default_bad in DEFAULT_FORBIDDEN_CHANNEL_IDS:
+        if default_bad not in forbidden_list:
+            forbidden_list.append(default_bad)
+
+    job.target_channel_id = target_channel_id.strip() if isinstance(target_channel_id, str) and target_channel_id.strip() else None
+    job.target_channel_name = target_channel_name.strip() if isinstance(target_channel_name, str) and target_channel_name.strip() else None
+    job.forbidden_channel_ids = tuple(forbidden_list)
+    raw_playlist = getattr(args, "playlist", None)
+    job.playlist = raw_playlist.strip() if isinstance(raw_playlist, str) and raw_playlist.strip() else None
 
     return validate_upload_job(job)
 
