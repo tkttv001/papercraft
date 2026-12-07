@@ -1,0 +1,10 @@
+episodes/
+**/frames/
+**/narration/
+**/output/
+*.mp4
+*.wav
+*.mp3
+*.tmp.*
+__pycache__/
+*.pyc

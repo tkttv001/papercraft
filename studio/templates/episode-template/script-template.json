@@ -1,0 +1,223 @@
+{
+  "series": "Paper Worlds Studio",
+  "episode": "ep00-template-slug",
+  "pillar": "pillar-4-systems",
+  "title": "How [System or Historical World] Actually Worked — Paper Diorama Documentary",
+  "voice": "en-GB-RyanNeural",
+  "rate": "-4%",
+  "pitch": "-2Hz",
+  "tts": {
+    "engine": "edge-tts",
+    "voice": "en-GB-RyanNeural",
+    "rate": "-4%",
+    "pitch": "-2Hz"
+  },
+  "crossfade_s": 0.6,
+  "chapters": [
+    {
+      "id": "ch01",
+      "title": "The Opening Hook & Scale",
+      "mood": "day",
+      "intro_pause_s": 2.0,
+      "beats": [
+        {
+          "id": "ch01_hook",
+          "text": "Replace with a vivid 2-sentence opening hook anchored in physical stakes, geometry, and human survival.",
+          "pause_after_s": 1.1,
+          "visual_cue": "unfold_valley_and_hero_landmark"
+        },
+        {
+          "id": "ch01_thesis",
+          "text": "Introduce the core engineering or historical mechanism we are about to unfold piece by folded paper piece.",
+          "pause_after_s": 1.4,
+          "visual_cue": "overview_push_to_system_core"
+        }
+      ]
+    },
+    {
+      "id": "ch02",
+      "title": "Daily Life & Foundation",
+      "mood": "day",
+      "intro_pause_s": 1.2,
+      "beats": [
+        {
+          "id": "ch02_context",
+          "text": "Establish the surrounding town, terrain, workers, and supply lines before the hero mechanism activates.",
+          "pause_after_s": 1.1,
+          "visual_cue": "focus_outer_settlement_and_route"
+        },
+        {
+          "id": "ch02_constraint",
+          "text": "Explain the physical bottleneck—elevation, floodwater, grain supply, or wall perimeter—that forced the design.",
+          "pause_after_s": 1.3,
+          "visual_cue": "highlight_terrain_bottleneck"
+        }
+      ]
+    },
+    {
+      "id": "ch03",
+      "title": "Anatomy of the Mechanism",
+      "mood": "day",
+      "intro_pause_s": 1.2,
+      "beats": [
+        {
+          "id": "ch03_part_a",
+          "text": "Break down stage one of the system in crisp visual sequence as the camera glides low across the diorama.",
+          "pause_after_s": 1.1,
+          "visual_cue": "closeup_stage_one_mechanism"
+        },
+        {
+          "id": "ch03_part_b",
+          "text": "Show how force, water, traffic, or defenders flow through stage two using 3D motion and flow cues.",
+          "pause_after_s": 1.3,
+          "visual_cue": "animate_flow_and_moving_parts"
+        }
+      ]
+    },
+    {
+      "id": "ch04",
+      "title": "Peak Operation & Pressure",
+      "mood": "golden",
+      "intro_pause_s": 1.2,
+      "beats": [
+        {
+          "id": "ch04_scale_up",
+          "text": "As golden afternoon light falls across the miniature world, traffic or opposing forces reach peak capacity.",
+          "pause_after_s": 1.1,
+          "visual_cue": "golden_hour_full_system_motion"
+        },
+        {
+          "id": "ch04_stress",
+          "text": "Reveal the hidden cost, coordination challenge, or tactical vulnerability under maximum load.",
+          "pause_after_s": 1.3,
+          "visual_cue": "pan_across_pressure_points"
+        }
+      ]
+    },
+    {
+      "id": "ch05",
+      "title": "Crisis & Breaking Point",
+      "mood": "rainDusk",
+      "intro_pause_s": 1.3,
+      "beats": [
+        {
+          "id": "ch05_storm",
+          "text": "Storm clouds gather over the paper valley as drought, flood, winter, or siege pushes the design to its limit.",
+          "pause_after_s": 1.1,
+          "visual_cue": "rain_dusk_weather_and_slowdown"
+        },
+        {
+          "id": "ch05_dilemma",
+          "text": "Frame the decisive problem that conventional brute force cannot solve.",
+          "pause_after_s": 1.3,
+          "visual_cue": "focus_blocked_node_dusk"
+        }
+      ]
+    },
+    {
+      "id": "ch06",
+      "title": "The Ingenious Solution",
+      "mood": "night",
+      "intro_pause_s": 1.2,
+      "beats": [
+        {
+          "id": "ch06_insight",
+          "text": "Under warm lantern pools in indigo night, engineers or defenders deploy the clever workaround.",
+          "pause_after_s": 1.1,
+          "visual_cue": "night_lantern_reveal_workaround"
+        },
+        {
+          "id": "ch06_execution",
+          "text": "Step through the sequence visually so every hinge, valve, gate, or decoy tells the story without text overlays.",
+          "pause_after_s": 1.3,
+          "visual_cue": "animate_night_solution_cycle"
+        }
+      ]
+    },
+    {
+      "id": "ch07",
+      "title": "The Turning Point",
+      "mood": "sunrise",
+      "intro_pause_s": 1.2,
+      "beats": [
+        {
+          "id": "ch07_climax",
+          "text": "At amber sunrise, the full mechanism engages in one dramatic kinetic payoff.",
+          "pause_after_s": 1.2,
+          "visual_cue": "sunrise_hero_climax_action"
+        },
+        {
+          "id": "ch07_result",
+          "text": "Show the immediate transformation across the river, harbor, rail line, or battlefield.",
+          "pause_after_s": 1.3,
+          "visual_cue": "pull_back_aftermath_payoff"
+        }
+      ]
+    },
+    {
+      "id": "ch08",
+      "title": "Legacy & Modern Perspective",
+      "mood": "day",
+      "intro_pause_s": 1.2,
+      "beats": [
+        {
+          "id": "ch08_legacy",
+          "text": "Pull back to bright daylight to connect this miniature craft to how the real world still runs today.",
+          "pause_after_s": 1.2,
+          "visual_cue": "grand_aerial_sweep_daylight"
+        },
+        {
+          "id": "ch08_outro",
+          "text": "Close with a crisp teaser for the next alternating episode before the final bell and orbit settle.",
+          "pause_after_s": 1.6,
+          "visual_cue": "final_hero_orbit_and_settle"
+        }
+      ]
+    }
+  ],
+  "shorts": [
+    {
+      "id": "short01",
+      "title": "How This Ingenious Miniature Mechanism Worked in 40 Seconds",
+      "source_chapter": "ch03",
+      "output_filename": "short01-mechanism-9x16.mp4",
+      "intro_pause_s": 0.9,
+      "beats": [
+        {
+          "id": "s1_hook",
+          "text": "Open with a surprising counter-intuitive hook in the first 3 seconds while the 9:16 camera frames the hero mechanism.",
+          "pause_after_s": 0.6
+        },
+        {
+          "id": "s1_step",
+          "text": "Explain the core physical trick in two vivid sentences while animated paper parts demonstrate the motion.",
+          "pause_after_s": 0.6
+        },
+        {
+          "id": "s1_cta",
+          "text": "Link directly to the full 16:9 documentary via Related Video without cluttering the safe zone.",
+          "pause_after_s": 1.3
+        }
+      ]
+    },
+    {
+      "id": "short02",
+      "title": "The Climax Moment That Changed Everything",
+      "source_chapter": "ch07",
+      "output_filename": "short02-climax-9x16.mp4",
+      "intro_pause_s": 0.9,
+      "beats": [
+        {
+          "id": "s2_hook",
+          "text": "Set up the impossible crisis in one punchy sentence at the start of the Short.",
+          "pause_after_s": 0.6
+        },
+        {
+          "id": "s2_payoff",
+          "text": "Deliver the dramatic sunrise payoff and connect it to the full episode on the channel.",
+          "pause_after_s": 1.3
+        }
+      ]
+    }
+  ]
+}
