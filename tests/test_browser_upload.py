@@ -1086,6 +1086,318 @@ class TestChannelGuardBilingualScheduleAndPlaylist(unittest.TestCase):
         self.assertEqual(url, "https://youtu.be/xyz98765432")
         self.assertGreaterEqual(pg.polls, 2)
 
+    def test_select_or_create_playlist_warns_when_trigger_remains_placeholder(self) -> None:
+        class _ChipPage(_FakePage):
+            def __init__(self, chip_text: str) -> None:
+                super().__init__(
+                    f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}",
+                )
+                self._chip_text = chip_text
+                self.keyboard = types.SimpleNamespace(press=lambda *_a, **_kw: None)
+
+            def locator(self, selector: str):
+                page_ref = self
+                if "ytcp-video-metadata-playlists" in selector and "dialog" not in selector:
+                    class _TriggerLoc(_FakeLocator):
+                        def inner_text(self, **_kwargs) -> str:
+                            return page_ref._chip_text
+                    return _TriggerLoc(visible=True, count_val=1)
+                if any(k in selector for k in ("ytcp-playlist-dialog", "playlist", "#new-playlist-button", ".done-button", "#done-button")):
+                    return _FakeLocator(visible=True, count_val=1)
+                return super().locator(selector)
+
+            def evaluate(self, script: str, *args):
+                if "ytcp-playlist-dialog" in script:
+                    return "selected"
+                return super().evaluate(script, *args)
+
+        placeholder_page = _ChipPage("Chọn")
+        warn = upload_youtube._select_or_create_playlist(placeholder_page, "Series 1: Hydraulic Wonders")
+        self.assertIsNotNone(warn)
+        self.assertIn("Chọn", warn)
+
+        confirmed_page = _ChipPage("Series 1: Hydraulic Wonders")
+        self.assertIsNone(upload_youtube._select_or_create_playlist(confirmed_page, "Series 1: Hydraulic Wonders"))
+
+    def test_ensure_playlist_on_edit_skips_saves_and_guards_channel(self) -> None:
+        class _EditPlaylistPage(_FakePage):
+            def __init__(self, initial_chip: str, *, ytcfg_cid: str | None = None) -> None:
+                super().__init__(
+                    f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}",
+                )
+                self._chip = initial_chip
+                self._ytcfg_cid = ytcfg_cid or upload_youtube.DEFAULT_TARGET_CHANNEL_ID
+                self._selected_in_dlg = False
+                self._save_disabled = True
+                self.save_clicks = 0
+                self.reloaded = False
+                self.keyboard = types.SimpleNamespace(press=lambda *_a, **_kw: None)
+
+            def goto(self, url: str, **_kwargs) -> None:
+                self.navigated_urls.append(url)
+                self.url = url
+
+            def reload(self, **_kwargs) -> None:
+                self.reloaded = True
+                if self.save_clicks > 0 and self._selected_in_dlg:
+                    self._chip = "Series 1: Hydraulic Wonders"
+
+            def locator(self, selector: str):
+                page_ref = self
+                if selector == "ytcp-button#save" or "save|lưu" in selector.lower():
+                    class _SaveLoc(_FakeLocator):
+                        def get_attribute(self, name: str) -> str | None:
+                            if name == "aria-disabled":
+                                return "true" if page_ref._save_disabled else "false"
+                            return None
+
+                        def click(self, **_kwargs) -> None:
+                            page_ref.save_clicks += 1
+                            page_ref._save_disabled = True
+                    return _SaveLoc(visible=True, count_val=1)
+                if "ytcp-video-metadata-playlists" in selector and "dialog" not in selector:
+                    class _EditTrig(_FakeLocator):
+                        def inner_text(self, **_kwargs) -> str:
+                            return page_ref._chip
+                    return _EditTrig(visible=True, count_val=1)
+                if ".done-button" in selector or "#done-button" in selector or "done|xong" in selector.lower():
+                    class _DoneLoc(_FakeLocator):
+                        def click(self, **_kwargs) -> None:
+                            if page_ref._selected_in_dlg:
+                                page_ref._chip = "Series 1: Hydraulic Wonders"
+                                page_ref._save_disabled = False
+                    return _DoneLoc(visible=True, count_val=1)
+                if "ytcp-playlist-dialog" in selector:
+                    class _DlgLoc(_FakeLocator):
+                        def locator(self, sub_sel: str):
+                            if "done" in sub_sel.lower():
+                                return page_ref.locator(sub_sel)
+                            return self
+                    return _DlgLoc(visible=True, count_val=1)
+                if any(k in selector for k in ("playlist", "label")):
+                    return _FakeLocator(visible=True, count_val=1)
+                return super().locator(selector)
+
+            def evaluate(self, script: str, *args):
+                if "#entity-name" in script:
+                    return {"name": None, "ytcfgId": self._ytcfg_cid}
+                if "ytcp-playlist-dialog" in script:
+                    self._selected_in_dlg = True
+                    return "selected"
+                return super().evaluate(script, *args)
+
+        job = upload_youtube.UploadJob(
+            video_path=Path("dummy.mp4"),
+            title="Test",
+            playlist="Series 1: Hydraulic Wonders",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            dbg = Path(tmp) / "dbg"
+            already_ok = _EditPlaylistPage("Series 1: Hydraulic Wonders")
+            self.assertIsNone(
+                upload_youtube._ensure_playlist_on_edit(
+                    already_ok, "vid12345678", "Series 1: Hydraulic Wonders", job=job, debug_dir=dbg
+                )
+            )
+            self.assertEqual(already_ok.save_clicks, 0)
+
+            needs_fix = _EditPlaylistPage("Chọn")
+            self.assertIsNone(
+                upload_youtube._ensure_playlist_on_edit(
+                    needs_fix, "vid12345678", "Series 1: Hydraulic Wonders", job=job, debug_dir=dbg
+                )
+            )
+            self.assertEqual(needs_fix.save_clicks, 1)
+            self.assertTrue(needs_fix.reloaded)
+            self.assertIn("https://studio.youtube.com/video/vid12345678/edit", needs_fix.navigated_urls)
+
+            forbidden_pg = _EditPlaylistPage("Chọn", ytcfg_cid="UCwkuMguQsV0_FhpDhSBhiIw")
+            with self.assertRaises(upload_youtube.ChannelGuardError):
+                upload_youtube._ensure_playlist_on_edit(
+                    forbidden_pg, "vid12345678", "Series 1: Hydraulic Wonders", job=job, debug_dir=dbg
+                )
+            self.assertEqual(forbidden_pg.save_clicks, 0)
+
+    def test_upload_and_publish_subtitles_via_translations_flow_and_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srt = root / "ep.srt"
+            srt.write_text("1\n00:00:00,000 --> 00:00:02,000\nPanama Canal\n", encoding="utf-8")
+            dbg = root / "dbg"
+            job = upload_youtube.UploadJob(
+                video_path=root / "ep.mp4",
+                title="Test",
+                subtitles_path=srt,
+            )
+
+            class _FakeFileChooser:
+                def __init__(self, page_ref) -> None:
+                    self._page = page_ref
+
+                def set_files(self, path: str) -> None:
+                    self._page.uploaded_srt_paths.append(path)
+                    self._page.has_cues = True
+
+            class _TranslationsPage(_FakePage):
+                def __init__(self, *, ytcfg_cid: str | None = None) -> None:
+                    super().__init__(
+                        f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}",
+                    )
+                    self._ytcfg_cid = ytcfg_cid or upload_youtube.DEFAULT_TARGET_CHANNEL_ID
+                    self.modal_open = False
+                    self.menu_open = False
+                    self.upload_dlg_open = False
+                    self.has_cues = False
+                    self.published = False
+                    self.uploaded_srt_paths: list[str] = []
+
+                def goto(self, url: str, **_kwargs) -> None:
+                    self.navigated_urls.append(url)
+                    self.url = url
+
+                @contextlib.contextmanager
+                def expect_file_chooser(self, **_kwargs):
+                    yield types.SimpleNamespace(value=_FakeFileChooser(self))
+
+                def locator(self, selector: str):
+                    page_ref = self
+                    if "#m2-editor-button" in selector:
+                        class _M2Btn(_FakeLocator):
+                            def get_attribute(self, name: str) -> str | None:
+                                return "false" if name == "aria-disabled" else None
+
+                            def click(self, **_kwargs) -> None:
+                                page_ref.modal_open = True
+                        return _M2Btn(visible=True, count_val=1)
+                    if "tp-yt-paper-spinner-lite" in selector:
+                        return _FakeLocator(visible=False, count_val=0)
+                    if "#more-actions-menu" in selector:
+                        class _MoreMenu(_FakeLocator):
+                            def click(self, **_kwargs) -> None:
+                                page_ref.menu_open = True
+                        return _MoreMenu(visible=page_ref.modal_open, count_val=int(page_ref.modal_open))
+                    if "upload file" in selector.lower() or "tải tệp lên" in selector.lower() or "tp-yt-paper-item" in selector:
+                        class _UploadItem(_FakeLocator):
+                            def click(self, **_kwargs) -> None:
+                                page_ref.upload_dlg_open = True
+                        return _UploadItem(visible=page_ref.menu_open, count_val=int(page_ref.menu_open))
+                    if "continue" in selector.lower() or "tiếp tục" in selector.lower():
+                        return _FakeLocator(visible=page_ref.upload_dlg_open, count_val=int(page_ref.upload_dlg_open))
+                    if "#publish-button" in selector:
+                        class _PubBtn(_FakeLocator):
+                            def get_attribute(self, name: str) -> str | None:
+                                if name == "aria-disabled":
+                                    return "false" if page_ref.has_cues else "true"
+                                return None
+
+                            def click(self, **_kwargs) -> None:
+                                page_ref.published = True
+                                page_ref.modal_open = False
+                        return _PubBtn(visible=page_ref.modal_open and page_ref.has_cues, count_val=1)
+                    if "ytve-captions-editor-modal" in selector:
+                        return _FakeLocator(visible=page_ref.modal_open, count_val=int(page_ref.modal_open))
+                    if "tp-yt-paper-dialog" in selector:
+                        return _FakeLocator(visible=page_ref.upload_dlg_open, count_val=int(page_ref.upload_dlg_open))
+                    return super().locator(selector)
+
+                def evaluate(self, script: str, *args):
+                    if "#entity-name" in script:
+                        return {"name": None, "ytcfgId": self._ytcfg_cid}
+                    if "ytve-captions-editor-modal textarea" in script:
+                        return self.has_cues
+                    return super().evaluate(script, *args)
+
+            ok_pg = _TranslationsPage()
+            warn = upload_youtube._upload_and_publish_subtitles_via_translations(
+                ok_pg, "CjMd2hiWWww", srt, job=job, debug_dir=dbg
+            )
+            self.assertIsNone(warn)
+            self.assertTrue(ok_pg.published)
+            self.assertEqual(ok_pg.uploaded_srt_paths, [str(srt)])
+            self.assertIn("https://studio.youtube.com/video/CjMd2hiWWww/translations", ok_pg.navigated_urls)
+
+            bad_pg = _TranslationsPage(ytcfg_cid="UCwkuMguQsV0_FhpDhSBhiIw")
+            with self.assertRaises(upload_youtube.ChannelGuardError):
+                upload_youtube._upload_and_publish_subtitles_via_translations(
+                    bad_pg, "CjMd2hiWWww", srt, job=job, debug_dir=dbg
+                )
+            self.assertFalse(bad_pg.published)
+
+    def test_run_upload_triggers_playlist_edit_and_translations_fallbacks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vid = root / "ep.mp4"
+            vid.write_bytes(b"mp4bytes")
+            srt = root / "ep.srt"
+            srt.write_text("1\n00:00:00,000 --> 00:00:02,000\nHello\n", encoding="utf-8")
+            job = upload_youtube.UploadJob(
+                video_path=vid,
+                title="Test Fallbacks",
+                subtitles_path=srt,
+                visibility="scheduled",
+                schedule_at="2026-12-19T22:00:00+07:00",
+                playlist="Series 1: Hydraulic Wonders",
+            )
+
+            for tr_return, expected_warnings in (
+                (None, []),
+                ("Subtitles /translations fallback failed: timeout", [
+                    "Subtitles dialog did not open.",
+                    "Subtitles /translations fallback failed: timeout",
+                ]),
+            ):
+                fake_page = _FakePage(
+                    f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}",
+                    studio_controls=True,
+                    upload_surface=True,
+                )
+                fake_ctx = _FakeContext(fake_page)
+                fake_browser = _FakeBrowser(fake_ctx)
+
+                class _FakeSyncPlaywright:
+                    def __init__(self) -> None:
+                        self.chromium = types.SimpleNamespace(
+                            connect_over_cdp=lambda *_args, **_kwargs: fake_browser
+                        )
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *_args):
+                        return False
+
+                cdp_url = f"http://{browser_session.DEFAULT_CDP_HOST}:{browser_session.DEFAULT_CDP_PORT}"
+                fake_pw_mod = types.SimpleNamespace(sync_playwright=lambda: _FakeSyncPlaywright())
+
+                edit_fb = mock.MagicMock(return_value=None)
+                tr_fb = mock.MagicMock(return_value=tr_return)
+
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(mock.patch.object(browser_session, "ensure_attached_cdp", return_value=cdp_url))
+                    stack.enter_context(mock.patch.dict(sys.modules, {"playwright": types.SimpleNamespace(sync_api=fake_pw_mod), "playwright.sync_api": fake_pw_mod}))
+                    stack.enter_context(mock.patch.object(upload_youtube, "open_upload_dialog", return_value="create_menu"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_attach_video_file"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_wait_for_details_surface"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_fill_title_and_description"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_select_not_made_for_kids"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_select_or_create_playlist", return_value="Playlist did not register (Chọn)"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_verify_playlist_chip", return_value=(False, "Chọn")))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_open_show_more_and_fill_tags"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_advance_wizard_step"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_handle_subtitles_upload", return_value="Subtitles dialog did not open."))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_select_visibility"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_wait_for_upload_complete"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_click_final_action_and_confirm", return_value="https://youtu.be/vid999XYZ12"))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_ensure_playlist_on_edit", edit_fb))
+                    stack.enter_context(mock.patch.object(upload_youtube, "_upload_and_publish_subtitles_via_translations", tr_fb))
+                    result = upload_youtube.run_upload(job, debug_dir=root / "dbg")
+
+                self.assertTrue(result["playlist_fallback_used"])
+                self.assertTrue(result["subtitles_fallback_used"])
+                self.assertEqual(result["warnings"], expected_warnings)
+                edit_fb.assert_called_once()
+                tr_fb.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

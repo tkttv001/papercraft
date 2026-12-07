@@ -739,7 +739,15 @@ def _read_studio_channel_snapshot(page: Any) -> tuple[str | None, str | None]:
                 const doc = globalThis.document;
                 const el = doc ? doc.querySelector("#entity-name") : null;
                 const name = el ? (el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim() : "";
-                const ytcfgId = (window.ytcfg && window.ytcfg.get) ? window.ytcfg.get("CHANNEL_ID") : null;
+                let ytcfgId = null;
+                if (window.ytcfg) {
+                    if (typeof window.ytcfg.get === "function") {
+                        ytcfgId = window.ytcfg.get("CHANNEL_ID") || null;
+                    }
+                    if (!ytcfgId && window.ytcfg.data_ && window.ytcfg.data_.CHANNEL_ID) {
+                        ytcfgId = window.ytcfg.data_.CHANNEL_ID;
+                    }
+                }
                 return { name: name || null, ytcfgId: ytcfgId || null };
             }"""
         )
@@ -908,6 +916,47 @@ def _verify_active_channel_on_page(
             target_channel_name=job.target_channel_name,
             forbidden_channel_ids=job.forbidden_channel_ids,
         )
+    except ChannelGuardError:
+        save_debug_screenshot(page, f"channel-guard-{stage}", debug_dir)
+        raise
+
+
+def _verify_video_route_channel_guard(
+    page: Any,
+    job: UploadJob,
+    *,
+    stage: str,
+    debug_dir: Path = DEBUG_DIR,
+) -> None:
+    """Enforce Channel Guard on /video/<id>/(edit|translations) routes."""
+    url = _safe_page_url(page)
+    forbidden = {str(x).strip() for x in (job.forbidden_channel_ids or ()) if str(x).strip()}
+    forbidden.update(DEFAULT_FORBIDDEN_CHANNEL_IDS)
+    for fid in forbidden:
+        if fid and fid in url:
+            save_debug_screenshot(page, f"channel-guard-{stage}", debug_dir)
+            raise ChannelGuardError(
+                f"Channel Guard BLOCKED at {stage}: forbidden channel ID {fid!r} detected in URL {url!r}."
+            )
+
+    cid, cname = _read_studio_channel_snapshot(page)
+    try:
+        if cid:
+            verify_channel_guard(
+                active_channel_id=cid,
+                active_channel_name=cname,
+                target_channel_id=job.target_channel_id,
+                target_channel_name=(job.target_channel_name if cname else None),
+                forbidden_channel_ids=job.forbidden_channel_ids,
+            )
+        elif cname and job.target_channel_name:
+            expected_name = re.sub(r"\s+", " ", job.target_channel_name.strip()).casefold()
+            actual_name = re.sub(r"\s+", " ", cname.strip()).casefold()
+            if actual_name != expected_name:
+                raise ChannelGuardError(
+                    f"Channel Guard BLOCKED at {stage}: active channel name {cname!r} "
+                    f"does not match target_channel_name={job.target_channel_name!r}."
+                )
     except ChannelGuardError:
         save_debug_screenshot(page, f"channel-guard-{stage}", debug_dir)
         raise
@@ -1304,8 +1353,49 @@ def _select_not_made_for_kids(page: Any) -> None:
         raise RuntimeError("Could not select 'No, it's not made for kids' audience option.")
 
 
+_PLAYLIST_PLACEHOLDER_RE = re.compile(
+    r"^(select|chọn|select playlists?|chọn danh sách phát)$",
+    flags=re.IGNORECASE,
+)
+
+
+def _read_playlist_trigger_text(page: Any) -> str:
+    """Return normalized text currently displayed on the Playlists dropdown trigger."""
+    for sel in (
+        "ytcp-video-metadata-playlists ytcp-text-dropdown-trigger",
+        "ytcp-video-metadata-playlists ytcp-dropdown-trigger",
+        "ytcp-video-metadata-playlists .dropdown-trigger-text",
+        "ytcp-video-metadata-playlists",
+    ):
+        loc = page.locator(sel).first
+        if not _is_visible_locator(loc, timeout_ms=400):
+            continue
+        try:
+            txt = re.sub(r"\s+", " ", (loc.inner_text() or "").strip())
+        except Exception:
+            txt = ""
+        if txt:
+            return txt
+    return ""
+
+
+def _is_playlist_chip_confirmed(chip_text: str, playlist_name: str) -> bool:
+    norm_chip = re.sub(r"\s+", " ", (chip_text or "").strip())
+    norm_target = re.sub(r"\s+", " ", (playlist_name or "").strip())
+    if not norm_chip or not norm_target:
+        return False
+    if _PLAYLIST_PLACEHOLDER_RE.match(norm_chip):
+        return False
+    return norm_target.casefold() in norm_chip.casefold()
+
+
+def _verify_playlist_chip(page: Any, playlist_name: str) -> tuple[bool, str]:
+    chip = _read_playlist_trigger_text(page)
+    return _is_playlist_chip_confirmed(chip, playlist_name), chip
+
+
 def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
-    """Select an existing playlist or create it in Details step (EN & VI Studio UI).
+    """Select an existing playlist or create it in Details or /edit step (EN & VI Studio UI).
 
     Returns a warning message on non-critical failure, or None on success.
     """
@@ -1319,8 +1409,13 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
                 "ytcp-uploads-dialog ytcp-video-metadata-playlists ytcp-text-dropdown-trigger, "
                 "ytcp-video-upload-dialog ytcp-video-metadata-playlists ytcp-text-dropdown-trigger"
             ).first,
-            page.locator("ytcp-video-metadata-playlists #trigger, ytcp-video-metadata-playlists ytcp-text-dropdown-trigger").first,
+            page.locator(
+                "ytcp-video-metadata-playlists #trigger, "
+                "ytcp-video-metadata-playlists ytcp-text-dropdown-trigger, "
+                "ytcp-video-metadata-playlists ytcp-dropdown-trigger"
+            ).first,
             page.locator("#playlists-section ytcp-text-dropdown-trigger").first,
+            page.locator("ytcp-video-metadata-playlists").first,
         ]
         if not _click_first_visible(triggers, timeout_ms=4_000):
             return f"Playlist dropdown trigger not visible; skipped adding to {target!r}."
@@ -1341,6 +1436,16 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
             page.keyboard.press("Escape")
             return f"Playlist selection dialog did not open for {target!r}."
 
+        # Wait briefly for playlist items or New playlist button to render inside the dialog.
+        items_deadline = time.monotonic() + 2.5
+        while time.monotonic() < items_deadline:
+            if (
+                _is_visible_locator(playlist_dlg.locator("label, ytcp-checkbox-lit").first, timeout_ms=200)
+                or _is_visible_locator(playlist_dlg.locator("#new-playlist-button").first, timeout_ms=200)
+            ):
+                break
+            page.wait_for_timeout(200)
+
         def _toggle_matching_checkbox() -> str:
             res = page.evaluate(
                 """(targetName) => {
@@ -1351,29 +1456,36 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
                         const s = getComputedStyle(el);
                         return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
                     };
+                    const isBoxChecked = (box, innerCb) => Boolean(
+                        (innerCb && (
+                            innerCb.getAttribute("aria-checked") === "true"
+                            || innerCb.hasAttribute("checked")
+                            || Boolean(innerCb.checked)
+                        ))
+                        || box.getAttribute("aria-checked") === "true"
+                        || box.hasAttribute("checked")
+                        || box.querySelector("[aria-checked='true'], input:checked")
+                    );
                     const dlg = Array.from(document.querySelectorAll("ytcp-playlist-dialog, tp-yt-paper-dialog, ytcp-dialog"))
                         .filter(visible)
                         .find((el) => /new playlist|danh sách phát mới|done|xong/i.test(el.textContent || "") || el.tagName.toLowerCase() === "ytcp-playlist-dialog");
                     if (!dlg) return "no_dialog";
-                    const boxes = Array.from(dlg.querySelectorAll("ytcp-checkbox-lit, tp-yt-paper-checkbox, [role='checkbox'], label"))
+                    const boxes = Array.from(dlg.querySelectorAll("label, ytcp-checkbox-lit, tp-yt-paper-checkbox, [role='checkbox']"))
                         .filter(visible);
                     for (const box of boxes) {
                         const lbl = box.querySelector("#checkbox-label, .checkbox-label, .label, label");
                         const txt = norm((lbl ? (lbl.innerText || lbl.textContent) : "") || box.innerText || box.textContent || box.getAttribute("aria-label") || "");
                         if (!txt || txt.toLowerCase() !== want) continue;
-                        const innerCb = box.querySelector("[role='checkbox'], input[type='checkbox'], ytcp-checkbox-lit, tp-yt-paper-checkbox") || box;
-                        const checked = (
-                            innerCb.getAttribute("aria-checked") === "true"
-                            || box.getAttribute("aria-checked") === "true"
-                            || innerCb.hasAttribute("checked")
-                            || box.hasAttribute("checked")
-                            || Boolean(innerCb.checked)
-                        );
-                        if (!checked) {
-                            box.scrollIntoView({ block: "center", inline: "center" });
-                            innerCb.click();
+                        const innerCb = box.querySelector("[role='checkbox'], input[type='checkbox'], #checkbox") || box;
+                        if (isBoxChecked(box, innerCb)) {
+                            return "already_selected";
                         }
-                        return checked ? "already_selected" : "selected";
+                        box.scrollIntoView({ block: "center", inline: "center" });
+                        innerCb.click();
+                        if (!isBoxChecked(box, innerCb) && innerCb !== box) {
+                            box.click();
+                        }
+                        return isBoxChecked(box, innerCb) ? "selected" : "clicked_unverified";
                     }
                     return "not_found";
                 }""",
@@ -1382,6 +1494,17 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
             return str(res or "not_found")
 
         match_state = _toggle_matching_checkbox()
+        if match_state == "clicked_unverified":
+            exact_label_re = re.compile(rf"^\s*{re.escape(target)}\s*$", flags=re.IGNORECASE)
+            lbl_loc = playlist_dlg.locator("label").filter(has_text=exact_label_re).first
+            if _is_visible_locator(lbl_loc, timeout_ms=1_000):
+                try:
+                    lbl_loc.scroll_into_view_if_needed(timeout=1_500)
+                    lbl_loc.click(timeout=2_500)
+                    page.wait_for_timeout(300)
+                    match_state = _toggle_matching_checkbox()
+                except Exception:
+                    pass
         if match_state == "not_found":
             # Optional playlist search box inside ytcp-playlist-dialog
             search_inp = playlist_dlg.locator("input#search-input, input[type='search'], input").first
@@ -1527,7 +1650,13 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
             page.keyboard.press("Escape")
             return f"Could not click Done/Xong button after selecting playlist {target!r}."
 
-        page.wait_for_timeout(400)
+        page.wait_for_timeout(500)
+        chip = _read_playlist_trigger_text(page)
+        if chip and not _is_playlist_chip_confirmed(chip, target):
+            return (
+                f"Playlist {target!r} selection did not register on form "
+                f"(trigger shows {chip!r})."
+            )
         return None
     except Exception as exc:  # noqa: BLE001
         try:
@@ -1543,6 +1672,105 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
         except Exception:
             pass
         return f"Playlist selection skipped for {target!r}: {exc}"
+
+
+def _ensure_playlist_on_edit(
+    page: Any,
+    video_id: str,
+    playlist_name: str,
+    *,
+    job: UploadJob,
+    debug_dir: Path = DEBUG_DIR,
+) -> str | None:
+    """Verify or apply ``playlist_name`` on ``/video/<video_id>/edit`` and save cleanly."""
+    target = re.sub(r"\s+", " ", (playlist_name or "").strip())
+    if not video_id or not target:
+        return None
+
+    try:
+        edit_url = f"https://studio.youtube.com/video/{video_id}/edit"
+        _navigate_studio(page, edit_url)
+
+        pl_deadline = time.monotonic() + 15.0
+        while time.monotonic() < pl_deadline:
+            if _is_visible_locator(page.locator("ytcp-video-metadata-playlists").first, timeout_ms=400):
+                break
+            page.wait_for_timeout(300)
+
+        _verify_video_route_channel_guard(
+            page,
+            job,
+            stage="before-edit-playlist",
+            debug_dir=debug_dir,
+        )
+
+        chip = _read_playlist_trigger_text(page)
+        if _is_playlist_chip_confirmed(chip, target):
+            _log(f"Playlist {target!r} already confirmed on /edit for {video_id}.")
+            return None
+
+        sel_warn = _select_or_create_playlist(page, target)
+        if sel_warn:
+            return f"Playlist /edit fallback failed for {target!r}: {sel_warn}"
+
+        save_re = re.compile(r"^(save|lưu)$", flags=re.IGNORECASE)
+        save_candidates = [
+            page.locator("ytcp-button#save").first,
+            page.get_by_role("button", name=save_re).first,
+            page.locator("ytcp-button, button").filter(has_text=save_re).last,
+        ]
+        save_clicked = False
+        save_deadline = time.monotonic() + 5.0
+        while time.monotonic() < save_deadline and not save_clicked:
+            for btn in save_candidates:
+                if not _is_visible_locator(btn, timeout_ms=300):
+                    continue
+                try:
+                    aria_dis = btn.get_attribute("aria-disabled")
+                except Exception:
+                    aria_dis = None
+                if aria_dis == "true":
+                    continue
+                try:
+                    btn.click(timeout=3_000)
+                    save_clicked = True
+                    break
+                except Exception:
+                    continue
+            if not save_clicked:
+                page.wait_for_timeout(250)
+
+        if not save_clicked:
+            return f"Playlist /edit fallback selected {target!r} but Save/Lưu button was unavailable."
+
+        # Wait for save XHR to finish (#save flips back to aria-disabled="true" or toast shows).
+        done_deadline = time.monotonic() + 8.0
+        while time.monotonic() < done_deadline:
+            save_btn = page.locator("ytcp-button#save").first
+            try:
+                if not _is_visible_locator(save_btn, timeout_ms=200) or save_btn.get_attribute("aria-disabled") == "true":
+                    break
+            except Exception:
+                pass
+            page.wait_for_timeout(300)
+        page.wait_for_timeout(800)
+        try:
+            page.reload(wait_until="domcontentloaded", timeout=30_000)
+            page.wait_for_timeout(2_000)
+        except Exception:
+            pass
+
+        chip_after = _read_playlist_trigger_text(page)
+        if chip_after and not _is_playlist_chip_confirmed(chip_after, target):
+            return (
+                f"Playlist /edit fallback saved {target!r} but reload shows {chip_after!r}."
+            )
+        _log(f"Playlist /edit fallback saved {target!r} for {video_id}.")
+        return None
+    except ChannelGuardError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        return f"Playlist /edit fallback failed for {target!r}: {exc}"
 
 
 def _check_daily_upload_limit(page: Any) -> None:
@@ -1825,6 +2053,231 @@ def _handle_subtitles_upload(page: Any, subtitles_path: Path) -> str | None:
         except Exception:
             pass
         return f"Subtitles upload skipped: {exc}"
+
+
+def _upload_and_publish_subtitles_via_translations(
+    page: Any,
+    video_id: str,
+    subtitles_path: Path,
+    *,
+    job: UploadJob,
+    debug_dir: Path = DEBUG_DIR,
+) -> str | None:
+    """Upload & publish ``subtitles_path`` via ``/video/<video_id>/translations`` (#m2-editor-button)."""
+    if not video_id:
+        return "Subtitles /translations fallback skipped: missing video_id."
+
+    try:
+        tr_url = f"https://studio.youtube.com/video/{video_id}/translations"
+        _navigate_studio(page, tr_url)
+
+        # Wait for /translations page controls and enforce Channel Guard.
+        m2_re = re.compile(
+            r"chỉnh sửa phụ đề|edit captions|edit subtitles|duplicate and edit",
+            flags=re.IGNORECASE,
+        )
+        m2_locators = [
+            page.locator("#m2-editor-button").first,
+            page.get_by_role("button", name=m2_re).first,
+            page.locator("ytcp-button, button").filter(has_text=m2_re).first,
+        ]
+
+        deadline = time.monotonic() + 20.0
+        reloaded_once = False
+        guard_checked = False
+        clicked_m2 = False
+        while time.monotonic() < deadline:
+            if not guard_checked:
+                _verify_video_route_channel_guard(
+                    page,
+                    job,
+                    stage="before-translations-srt",
+                    debug_dir=debug_dir,
+                )
+                guard_checked = True
+            for loc in m2_locators:
+                if not _is_visible_locator(loc, timeout_ms=300):
+                    continue
+                try:
+                    if loc.get_attribute("aria-disabled") == "true":
+                        continue
+                except Exception:
+                    pass
+                try:
+                    loc.click(timeout=3_000)
+                    clicked_m2 = True
+                    break
+                except Exception:
+                    continue
+            if clicked_m2:
+                break
+            if not reloaded_once and (deadline - time.monotonic()) < 10.0:
+                reloaded_once = True
+                try:
+                    page.reload(wait_until="domcontentloaded", timeout=25_000)
+                    guard_checked = False
+                except Exception:
+                    pass
+            page.wait_for_timeout(400)
+
+        if not clicked_m2:
+            return "Subtitles /translations fallback failed: #m2-editor-button did not become ready."
+
+        # Wait for ytve-captions-editor-modal loading spinner to clear and options menu to appear.
+        more_btn_locators = [
+            page.locator("ytve-captions-editor-options-panel #more-actions-menu").first,
+            page.locator(
+                "ytve-captions-editor-options-panel ytcp-icon-button[aria-label*='Tùy chọn' i], "
+                "ytve-captions-editor-options-panel ytcp-icon-button[aria-label*='Options' i]"
+            ).first,
+            page.locator("#more-actions-menu").first,
+        ]
+        spinner = page.locator("ytve-captions-editor-modal tp-yt-paper-spinner-lite").first
+        modal_deadline = time.monotonic() + 20.0
+        menu_opened = False
+        while time.monotonic() < modal_deadline:
+            if _is_visible_locator(spinner, timeout_ms=150):
+                page.wait_for_timeout(300)
+                continue
+            if _click_first_visible(more_btn_locators, timeout_ms=2_000):
+                menu_opened = True
+                break
+            page.wait_for_timeout(300)
+
+        if not menu_opened:
+            return "Subtitles /translations fallback failed: caption editor #more-actions-menu not ready."
+
+        page.wait_for_timeout(600)
+        upload_re = re.compile(r"upload file|tải tệp lên", flags=re.IGNORECASE)
+        if not _click_first_visible([
+            page.locator("tp-yt-paper-item, [role='menuitem'], ytcp-text-menu *").filter(has_text=upload_re).first,
+            page.get_by_role("menuitem", name=upload_re).first,
+            page.get_by_text(upload_re).last,
+        ], timeout_ms=4_000):
+            return "Subtitles /translations fallback failed: 'Upload file / Tải tệp lên' menu item not found."
+
+        page.wait_for_timeout(800)
+        cap_dlg = page.locator("tp-yt-paper-dialog, ytcp-dialog").filter(
+            has_text=re.compile(r"with timing|có thông tin thời gian|continue|tiếp tục", flags=re.IGNORECASE)
+        ).last
+        if not _is_visible_locator(cap_dlg, timeout_ms=5_000):
+            cap_dlg = page.locator("tp-yt-paper-dialog, ytcp-dialog").last
+
+        timing_re = re.compile(r"with timing|có thông tin thời gian", flags=re.IGNORECASE)
+        _click_first_visible([
+            cap_dlg.locator("tp-yt-paper-radio-button, [role='radio']").filter(has_text=timing_re).first,
+            cap_dlg.get_by_role("radio", name=timing_re).first,
+        ], timeout_ms=1_500)
+        page.wait_for_timeout(300)
+
+        cont_re = re.compile(r"^(continue|tiếp tục)$", flags=re.IGNORECASE)
+        cont_candidates = [
+            cap_dlg.locator("ytcp-button, button").filter(has_text=cont_re).last,
+            cap_dlg.get_by_role("button", name=cont_re).last,
+        ]
+        cont_btn = next((c for c in cont_candidates if _is_visible_locator(c, timeout_ms=800)), None)
+        if cont_btn is None:
+            return "Subtitles /translations fallback failed: 'Continue / Tiếp tục' button not found."
+
+        attached = False
+        if hasattr(page, "expect_file_chooser"):
+            try:
+                with page.expect_file_chooser(timeout=8_000) as fc_info:
+                    cont_btn.click(timeout=5_000)
+                fc_info.value.set_files(str(subtitles_path))
+                attached = True
+            except Exception:
+                attached = False
+
+        if not attached:
+            if _is_visible_locator(cont_btn, timeout_ms=300):
+                try:
+                    cont_btn.click(timeout=4_000)
+                except Exception:
+                    pass
+                page.wait_for_timeout(500)
+            for scope in (cap_dlg, page):
+                inp = scope.locator("input[type='file']").last
+                try:
+                    if inp.count() > 0:
+                        inp.set_input_files(str(subtitles_path), timeout=5_000)
+                        attached = True
+                        break
+                except Exception:
+                    continue
+
+        if not attached:
+            return "Subtitles /translations fallback failed: could not attach .srt file."
+
+        # Wait for cues/Publish button to become ready.
+        pub_re = re.compile(r"^(publish|xuất bản)$", flags=re.IGNORECASE)
+        pub_locators = [
+            page.locator("ytve-captions-editor-modal ytcp-button#publish-button").first,
+            page.locator("ytcp-button#publish-button").first,
+            page.locator("ytve-captions-editor-modal button, ytve-captions-editor-modal ytcp-button").filter(has_text=pub_re).first,
+        ]
+        pub_btn = None
+        pub_deadline = time.monotonic() + 12.0
+        while time.monotonic() < pub_deadline and pub_btn is None:
+            has_cues = False
+            try:
+                has_cues = bool(page.evaluate(
+                    """() => {
+                        const areas = Array.from(document.querySelectorAll('ytve-captions-editor-modal textarea'));
+                        return areas.some(a => (a.value || '').trim().length > 0);
+                    }"""
+                ))
+            except Exception:
+                has_cues = False
+            for cand in pub_locators:
+                if not _is_visible_locator(cand, timeout_ms=250):
+                    continue
+                try:
+                    if cand.get_attribute("aria-disabled") == "true":
+                        continue
+                except Exception:
+                    pass
+                if has_cues or (pub_deadline - time.monotonic()) < 8.0:
+                    pub_btn = cand
+                    break
+            if pub_btn is None:
+                page.wait_for_timeout(350)
+
+        if pub_btn is None:
+            return "Subtitles /translations fallback failed: Publish/Xuất bản button stayed disabled or missing."
+
+        pub_btn.click(timeout=5_000)
+
+        # Wait for caption editor modal to close (or detect empty-captions toast/dialog).
+        close_deadline = time.monotonic() + 10.0
+        modal_loc = page.locator("ytve-captions-editor-modal").first
+        while time.monotonic() < close_deadline:
+            if not _is_visible_locator(modal_loc, timeout_ms=250):
+                _log(f"Published subtitles via /translations for {video_id}.")
+                return None
+            page.wait_for_timeout(350)
+
+        # Still open: check if an error like empty subtitles prevented publish.
+        try:
+            err_txt = page.evaluate(
+                """() => {
+                    const b = (document.body && document.body.innerText) || '';
+                    if (/phụ đề còn trống|cannot publish empty|không thể xuất bản phụ đề trống/i.test(b)) {
+                        return 'empty_captions';
+                    }
+                    return '';
+                }"""
+            )
+            if err_txt:
+                return f"Subtitles /translations fallback error after Publish click: {err_txt}"
+        except Exception:
+            pass
+        _log(f"Clicked Publish/Xuất bản for subtitles via /translations on {video_id}.")
+        return None
+    except ChannelGuardError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        return f"Subtitles /translations fallback failed: {exc}"
 
 
 def _select_visibility(
@@ -2677,10 +3130,11 @@ def run_upload(
                     attempts=3,
                     debug_dir=debug_dir,
                 )
+            playlist_warn: str | None = None
+            playlist_chip_ok = False
             if job.playlist:
-                warn = _select_or_create_playlist(page, job.playlist)
-                if warn:
-                    warnings.append(warn)
+                playlist_warn = _select_or_create_playlist(page, job.playlist)
+                playlist_chip_ok, _ = _verify_playlist_chip(page, job.playlist)
             if job.tags:
                 retry_ui_step(
                     page,
@@ -2710,10 +3164,9 @@ def run_upload(
                 warn = _handle_related_video(page, job.related_video_query)
                 if warn:
                     warnings.append(warn)
+            subtitles_warn: str | None = None
             if job.subtitles_path and not job.is_short:
-                warn = _handle_subtitles_upload(page, job.subtitles_path)
-                if warn:
-                    warnings.append(warn)
+                subtitles_warn = _handle_subtitles_upload(page, job.subtitles_path)
 
             retry_ui_step(
                 page,
@@ -2756,6 +3209,34 @@ def run_upload(
             )
             video_url = view_url or find_youtube_view_url(page)
             video_id = extract_youtube_video_id(video_url)
+
+            playlist_fallback_used = False
+            if job.playlist:
+                if video_id and (playlist_warn or not playlist_chip_ok):
+                    playlist_fallback_used = True
+                    _log(f"Verifying/applying playlist {job.playlist!r} on /video/{video_id}/edit ...")
+                    edit_pl_warn = _ensure_playlist_on_edit(
+                        page, video_id, job.playlist, job=job, debug_dir=debug_dir
+                    )
+                    if edit_pl_warn:
+                        warnings.append(edit_pl_warn)
+                elif playlist_warn:
+                    warnings.append(playlist_warn)
+
+            subtitles_fallback_used = False
+            if job.subtitles_path and not job.is_short and subtitles_warn:
+                if video_id:
+                    subtitles_fallback_used = True
+                    _log(f"Applying subtitles /translations fallback for {video_id} ...")
+                    tr_warn = _upload_and_publish_subtitles_via_translations(
+                        page, video_id, job.subtitles_path, job=job, debug_dir=debug_dir
+                    )
+                    if tr_warn:
+                        warnings.append(subtitles_warn)
+                        warnings.append(tr_warn)
+                else:
+                    warnings.append(subtitles_warn)
+
             return {
                 "status": "uploaded",
                 "dry_run": False,
@@ -2766,6 +3247,8 @@ def run_upload(
                 "active_channel_name": channel_guard_info.get("channel_name"),
                 "channel_verified": True,
                 "playlist": job.playlist,
+                "playlist_fallback_used": playlist_fallback_used,
+                "subtitles_fallback_used": subtitles_fallback_used,
                 "visibility": job.visibility,
                 "schedule_at": job.schedule_at,
                 "warnings": warnings,
