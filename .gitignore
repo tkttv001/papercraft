@@ -6,3 +6,8 @@ Thumbs.db
 .agents/
 .claude/
 skills-lock.json
+.profiles/
+.upload-debug/
+exports/
+studio/episodes/
+
