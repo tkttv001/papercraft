@@ -1,0 +1,28 @@
+{
+  "target_channel_name": "The Silent Chronicler",
+  "target_handle_hint": "@TheSilentChronicler-l9e",
+  "forbidden_channel_ids": [
+    "UCwkuMguQsV0_FhpDhSBhiIw"
+  ],
+  "new_name": "Folded Systems",
+  "handle_candidates": [
+    "@FoldedSystems",
+    "@FoldedSystemsHQ",
+    "@FoldedSystemsStudio",
+    "@FoldedSystemsTV",
+    "@PaperSystemsLab"
+  ],
+  "description": "How do cities, canals, transit networks, and megastructures actually work?\n\nWelcome to Folded Systems — where urban planning, civil engineering, and hidden infrastructure are rebuilt as handcrafted 3D miniature papercraft worlds. Every episode breaks down the mechanics behind how the world runs: from Roman gravity aqueducts and Panama Canal locks to Dutch polders, automated container ports, and impossible rail hubs.\n\nNo fluff, no generic stock footage — just clear visual systems engineering, tactile architectural models, and deep-dive explainers built for curious minds.\n\nNew miniature documentaries & deep-dive Shorts every week.\n\nSubscribe to see the hidden blueprints of the world unfold.",
+  "country": "United States",
+  "country_vi": "Hoa Kỳ",
+  "keywords": "urban planning, how the world works, miniature systems, civil engineering, infrastructure explained, city design, architecture documentary, engineering explained, visual explainer, transit systems, hydraulic engineering, megastructures, papercraft animation, miniature diorama, smart cities",
+  "video_language": "English (United States)",
+  "video_language_vi": "Tiếng Anh (Hoa Kỳ)",
+  "title_language": "English (United States)",
+  "title_language_vi": "Tiếng Anh (Hoa Kỳ)",
+  "category": "Education",
+  "category_vi": "Giáo dục",
+  "not_for_kids": true,
+  "avatar_path": "avatar.png",
+  "banner_path": "banner.png"
+}
