@@ -13,6 +13,14 @@
     "pitch": "-2Hz"
   },
   "crossfade_s": 0.6,
+  "music": {
+    "provider": "gemini-lyria",
+    "mode": "per-chapter",
+    "sonic_soul": "Warm tactile parchment documentary score — intimate solo cello and delicate hammered dulcimer over subtle wooden clockwork pulse, evolving from curious wonder to dramatic tension and sunlit resolution",
+    "lead_instrument": "Solo cello and wooden hammered dulcimer",
+    "genre": "Cổ điển",
+    "notes": "Optional Gemini Lyria 3.5 Music Director block. Genre must be one of VALID_GEMINI_MUSIC_GENRES; run studio/scripts/build_music.py before assemble_episode.py."
+  },
   "chapters": [
     {
       "id": "ch01",

@@ -4,20 +4,36 @@
 Fails fast on missing files, WebCodecs/frame count mismatches, or ffmpeg errors (zero silent fallback).
 """
 import argparse
+import concurrent.futures
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CAPTURE_PY = os.path.join(REPO_ROOT, "skills", "papercraft", "scripts", "capture.py")
 MEASURE_PY = os.path.join(REPO_ROOT, "skills", "papercraft", "scripts", "measure.py")
+VALID_MUSIC_SOURCES = ("auto", "gemini", "procedural")
+MIN_MUSIC_BED_BYTES = 10_000
+_PRINT_LOCK = threading.Lock()
+
+
+def _positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"Expected integer >= 1, got {value!r}") from exc
+    if parsed < 1:
+        raise argparse.ArgumentTypeError(f"--workers must be >= 1, got {parsed}")
+    return parsed
 
 
 def run_checked(cmd: list[str], desc: str, capture_output: bool = False) -> subprocess.CompletedProcess:
-    print(f"\n>>> {desc}\n    {' '.join(cmd)}")
+    with _PRINT_LOCK:
+        print(f"\n>>> {desc}\n    {' '.join(cmd)}", flush=True)
     res = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=capture_output, text=True)
     if res.returncode != 0:
         detail = (res.stderr or res.stdout or "")[-1200:] if capture_output else ""
@@ -57,14 +73,22 @@ def measure_ebur128(ffmpeg_exe: str, path: str) -> tuple[float | None, float | N
     return (float(i_all[-1]) if i_all else None, float(p_all[-1]) if p_all else None)
 
 
-def capture_stills(ep_dir: str, rel_ep: str, timing: dict) -> None:
+def _rel_to_repo(path: str) -> str:
+    try:
+        return os.path.relpath(path, REPO_ROOT).replace("\\", "/")
+    except ValueError:
+        return os.path.abspath(path).replace("\\", "/")
+
+
+def capture_stills(ep_dir: str, rel_ep: str, timing: dict, workers: int = 2) -> None:
     frames_dir = os.path.join(ep_dir, "frames")
     out_dir = os.path.join(ep_dir, "output")
+    os.makedirs(frames_dir, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
-    rel_frames = os.path.relpath(frames_dir, REPO_ROOT).replace("\\", "/")
+    rel_frames = _rel_to_repo(frames_dir)
+    max_workers = max(1, int(workers))
 
-    # 1. Capture representative still from each chapter
-    for ch in timing["chapters"]:
+    def _capture_chapter_still(ch: dict) -> None:
         cid = ch["id"]
         t_mid = round(ch["duration_s"] * 0.55, 1)
         page_arg = f"{rel_ep}/index.html?chapter={cid}"
@@ -84,20 +108,19 @@ def capture_stills(ep_dir: str, rel_ep: str, timing: dict) -> None:
             f"Measure look metrics ({profile}) for {cid}_still.png",
         )
 
-    # 2. Capture 1920x1080 Thumbnail
-    run_checked(
-        [
-            sys.executable, CAPTURE_PY, REPO_ROOT,
-            "thumbnail:time=1.8,24",
-            "--page", f"{rel_ep}/index.html?chapter=thumb",
-            "--out", rel_frames, "--size", "1080p",
-        ],
-        "Capture 1920x1080 thumbnail",
-    )
-    shutil.copy2(os.path.join(frames_dir, "thumbnail.png"), os.path.join(out_dir, "thumbnail-16x9.png"))
+    def _capture_thumbnail() -> None:
+        run_checked(
+            [
+                sys.executable, CAPTURE_PY, REPO_ROOT,
+                "thumbnail:time=1.8,24",
+                "--page", f"{rel_ep}/index.html?chapter=thumb",
+                "--out", rel_frames, "--size", "1080p",
+            ],
+            "Capture 1920x1080 thumbnail",
+        )
+        shutil.copy2(os.path.join(frames_dir, "thumbnail.png"), os.path.join(out_dir, "thumbnail-16x9.png"))
 
-    # 3. Capture 9:16 Safe-Zone preview for Shorts
-    for sh in timing.get("shorts", []):
+    def _capture_short_safe(sh: dict) -> None:
         sid = sh["id"]
         t_mid = round(sh["duration_s"] * 0.50, 1)
         run_checked(
@@ -109,6 +132,15 @@ def capture_stills(ep_dir: str, rel_ep: str, timing: dict) -> None:
             ],
             f"Capture 9:16 safe-zone still for {sid}",
         )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = [
+            *(pool.submit(_capture_chapter_still, ch) for ch in timing["chapters"]),
+            pool.submit(_capture_thumbnail),
+            *(pool.submit(_capture_short_safe, sh) for sh in timing.get("shorts", [])),
+        ]
+        for fut in concurrent.futures.as_completed(futures):
+            fut.result()
 
 
 def mix_voice_layer(ffmpeg_exe: str, bed_mp4: str, voice_wav: str, out_mp4: str) -> float:
@@ -142,6 +174,88 @@ def mix_voice_layer(ffmpeg_exe: str, bed_mp4: str, voice_wav: str, out_mp4: str)
     return pr["duration"]
 
 
+def resolve_clip_music_wav(ep_dir: str, clip_id: str, music_source: str = "auto") -> str | None:
+    """Resolve the Gemini music bed WAV for ``clip_id`` according to ``music_source``.
+
+    - ``"procedural"``: return ``None`` (keeps capture.py procedural score.js path).
+    - ``"gemini"``: require ``<ep_dir>/music/<clip_id>_bed.wav`` (or manifest ``beds[clip_id]``)
+      to exist and be >= 10,000 bytes; otherwise raise RuntimeError (no silent fallback).
+    - ``"auto"``: if ``<ep_dir>/music/music_manifest.json`` exists, require and return the clip's
+      bed WAV (fail-fast if missing/too small); otherwise return ``None``.
+    """
+    if music_source not in VALID_MUSIC_SOURCES:
+        raise ValueError(
+            f"[assemble_episode.resolve_clip_music_wav] Invalid music_source {music_source!r}; "
+            f"expected one of {VALID_MUSIC_SOURCES}"
+        )
+    if music_source == "procedural":
+        return None
+
+    ep_abs = os.path.abspath(ep_dir)
+    music_dir = os.path.join(ep_abs, "music")
+    manifest_path = os.path.join(music_dir, "music_manifest.json")
+    has_manifest = os.path.isfile(manifest_path)
+
+    if music_source == "auto" and not has_manifest:
+        return None
+
+    candidate: str | None = None
+    if has_manifest:
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as fh:
+                manifest = json.load(fh)
+        except Exception as exc:
+            raise RuntimeError(
+                f"[assemble_episode.resolve_clip_music_wav] Failed to parse {manifest_path}: {exc}. "
+                f"Run: python studio/scripts/build_music.py --episode-dir \"{ep_abs}\""
+            ) from exc
+
+        beds = manifest.get("beds") if isinstance(manifest, dict) else None
+        if isinstance(beds, dict) and clip_id in beds:
+            entry = beds[clip_id]
+            raw_path: str | None = None
+            if isinstance(entry, str):
+                raw_path = entry.strip()
+            elif isinstance(entry, dict):
+                for key in ("bed_wav", "wav", "path", "file"):
+                    val = entry.get(key)
+                    if isinstance(val, str) and val.strip():
+                        raw_path = val.strip()
+                        break
+            if raw_path:
+                if os.path.isabs(raw_path):
+                    candidate = raw_path
+                else:
+                    ep_rel_path = os.path.join(ep_abs, raw_path)
+                    music_rel_path = os.path.join(music_dir, raw_path)
+                    if os.path.isfile(ep_rel_path):
+                        candidate = ep_rel_path
+                    elif os.path.isfile(music_rel_path):
+                        candidate = music_rel_path
+                    else:
+                        candidate = ep_rel_path
+
+    if candidate is None:
+        candidate = os.path.join(music_dir, f"{clip_id}_bed.wav")
+
+    if not os.path.isfile(candidate):
+        raise RuntimeError(
+            f"[assemble_episode.resolve_clip_music_wav] Missing Gemini music bed for '{clip_id}' "
+            f"(music_source={music_source!r}): expected {candidate}. "
+            f"Run: python studio/scripts/build_music.py --episode-dir \"{ep_abs}\""
+        )
+
+    size_bytes = os.path.getsize(candidate)
+    if size_bytes < MIN_MUSIC_BED_BYTES:
+        raise RuntimeError(
+            f"[assemble_episode.resolve_clip_music_wav] Gemini music bed for '{clip_id}' is too small "
+            f"({size_bytes} bytes < {MIN_MUSIC_BED_BYTES} bytes): {candidate}. "
+            f"Run: python studio/scripts/build_music.py --episode-dir \"{ep_abs}\""
+        )
+
+    return os.path.abspath(candidate)
+
+
 def render_clip(
     ffmpeg_exe: str,
     rel_ep: str,
@@ -151,9 +265,11 @@ def render_clip(
     size_flag: str,
     voice_rel: str,
     skip_existing: bool,
+    music_source: str = "auto",
 ) -> str:
+    music_wav = resolve_clip_music_wav(ep_dir, clip_id, music_source)
     frames_dir = os.path.join(ep_dir, "frames")
-    rel_frames = os.path.relpath(frames_dir, REPO_ROOT).replace("\\", "/")
+    rel_frames = _rel_to_repo(frames_dir)
     bed_mp4 = os.path.join(frames_dir, f"{clip_id}.mp4")
     voiced_mp4 = os.path.join(frames_dir, f"{clip_id}_voiced.mp4")
     expected_frames = max(1, round(dur_s * 24))
@@ -170,21 +286,34 @@ def render_clip(
             need_capture = True
 
     if need_capture:
+        capture_cmd = [
+            sys.executable, CAPTURE_PY, REPO_ROOT,
+            f"{clip_id}:timeline={dur_s:.3f},24",
+            "--page", f"{rel_ep}/index.html?chapter={clip_id}",
+            "--out", rel_frames,
+            "--size", size_flag,
+            "--audio", "--paper-ratio", "18", "--lufs", "-16", "--verify-frames", "3",
+        ]
+        if music_wav:
+            try:
+                music_rel = os.path.relpath(music_wav, ep_dir).replace("\\", "/")
+            except ValueError:
+                music_rel = music_wav
+            with _PRINT_LOCK:
+                print(f"[music:{music_source}] {clip_id} using Gemini bed: {music_rel}", flush=True)
+            capture_cmd.extend(["--music-wav", music_wav])
         res = run_checked(
-            [
-                sys.executable, CAPTURE_PY, REPO_ROOT,
-                f"{clip_id}:timeline={dur_s:.3f},24",
-                "--page", f"{rel_ep}/index.html?chapter={clip_id}",
-                "--out", rel_frames,
-                "--size", size_flag,
-                "--audio", "--paper-ratio", "18", "--lufs", "-16", "--verify-frames", "3",
-            ],
+            capture_cmd,
             f"Render {clip_id} ({dur_s:.2f}s @ {size_flag}, 24fps)",
             capture_output=True,
         )
-        print(res.stdout)
+        with _PRINT_LOCK:
+            print(res.stdout, flush=True)
         if "PNG frames instead of the WebCodecs stream" in res.stdout:
-            raise RuntimeError(f"[assemble_episode] {clip_id} fell back to slow PNG capture instead of WebCodecs GPU!")
+            raise RuntimeError(
+                f"[assemble_episode] {clip_id} fell back to slow PNG capture instead of WebCodecs GPU! "
+                f"If GPU/VRAM is contended under parallel rendering, retry with: --workers 1 --skip-existing"
+            )
 
     pr = probe_media(bed_mp4)
     got_frames = int(pr["video"].get("nb_frames") or 0) if pr["video"] else 0
@@ -267,6 +396,13 @@ def main():
     ap.add_argument("--skip-existing", action="store_true")
     ap.add_argument("--shorts", action="store_true", help="Also render 9:16 Shorts")
     ap.add_argument("--stills-only", action="store_true", help="Only capture stills + thumbnail + short safe zones")
+    ap.add_argument("--workers", type=_positive_int, default=2, help="Parallel capture/render workers (default: 2, >= 1)")
+    ap.add_argument(
+        "--music-source",
+        choices=VALID_MUSIC_SOURCES,
+        default="auto",
+        help="Background music source: auto (use music/music_manifest.json if present), gemini (require Gemini beds), or procedural (score.js)",
+    )
     args = ap.parse_args()
 
     ffmpeg_exe = shutil.which("ffmpeg")
@@ -274,7 +410,7 @@ def main():
         raise RuntimeError("[assemble_episode] ffmpeg not found on PATH")
 
     ep_dir = os.path.abspath(args.episode_dir)
-    rel_ep = os.path.relpath(ep_dir, REPO_ROOT).replace("\\", "/")
+    rel_ep = _rel_to_repo(ep_dir)
     timing_path = os.path.join(ep_dir, "narration", "timing.json")
     if not os.path.isfile(timing_path):
         raise RuntimeError(f"[assemble_episode] Missing {timing_path}; run build_narration.py first")
@@ -283,7 +419,7 @@ def main():
         timing = json.load(fh)
 
     if args.stills_only:
-        capture_stills(ep_dir, rel_ep, timing)
+        capture_stills(ep_dir, rel_ep, timing, workers=args.workers)
         print("Stills & QA measurements complete.")
         return
 
@@ -292,12 +428,18 @@ def main():
     if not chapters:
         raise RuntimeError("[assemble_episode] No matching chapters selected")
 
-    voiced_paths = []
-    for ch in chapters:
-        vp = render_clip(
-            ffmpeg_exe, rel_ep, ep_dir, ch["id"], ch["duration_s"], "1080p", ch["wav"], args.skip_existing,
-        )
-        voiced_paths.append(vp)
+    voiced_slots: list[str | None] = [None] * len(chapters)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
+        future_to_idx = {
+            pool.submit(
+                render_clip,
+                ffmpeg_exe, rel_ep, ep_dir, ch["id"], ch["duration_s"], "1080p", ch["wav"], args.skip_existing, args.music_source,
+            ): idx
+            for idx, ch in enumerate(chapters)
+        }
+        for fut in concurrent.futures.as_completed(future_to_idx):
+            voiced_slots[future_to_idx[fut]] = fut.result()
+    voiced_paths = [p for p in voiced_slots if p is not None]
 
     out_dir = os.path.join(ep_dir, "output")
     os.makedirs(out_dir, exist_ok=True)
@@ -322,10 +464,12 @@ def main():
                 script_shorts = {
                     s["id"]: s for s in json.load(fh).get("shorts", []) if isinstance(s, dict) and s.get("id")
                 }
-        for sh in timing.get("shorts", []):
+        shorts_list = timing.get("shorts", [])
+
+        def _render_and_export_short(sh: dict) -> str:
             sid = sh["id"]
             vp = render_clip(
-                ffmpeg_exe, rel_ep, ep_dir, sid, sh["duration_s"], "reel", sh["wav"], args.skip_existing,
+                ffmpeg_exe, rel_ep, ep_dir, sid, sh["duration_s"], "reel", sh["wav"], args.skip_existing, args.music_source,
             )
             short_filename = (
                 sh.get("output_filename")
@@ -335,7 +479,17 @@ def main():
             dest = os.path.join(out_dir, short_filename)
             shutil.copy2(vp, dest)
             pr = probe_media(dest)
-            print(f"=== SHORT COMPLETE: {dest} ({pr['video']['width']}x{pr['video']['height']}, {pr['duration']:.2f}s, {pr['size'] / 1048576:.2f} MB) ===")
+            return (
+                f"=== SHORT COMPLETE: {dest} ({pr['video']['width']}x{pr['video']['height']}, "
+                f"{pr['duration']:.2f}s, {pr['size'] / 1048576:.2f} MB) ==="
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
+            short_futures = [pool.submit(_render_and_export_short, sh) for sh in shorts_list]
+            for fut in short_futures:
+                msg = fut.result()
+                with _PRINT_LOCK:
+                    print(msg, flush=True)
 
 
 if __name__ == "__main__":

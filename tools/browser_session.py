@@ -49,6 +49,7 @@ DEFAULT_AUTH_TARGETS: dict[str, str] = {
     "google": "https://myaccount.google.com",
     "chatgpt": "https://chatgpt.com",
     "facebook": "https://www.facebook.com",
+    "gemini": "https://gemini.google.com/app",
 }
 
 _CHROME_LAUNCH_FLAGS: tuple[str, ...] = (
@@ -910,6 +911,11 @@ _DOM_SIGNALS_JS = """() => {
     hasFacebookLoginForm: anyVis("input[name='email'], input[name='pass'], button[name='login'], [data-testid='royal_login_button']"),
     hasGoogleAccountSurface: anyVis("a[href*='personal-info'], a[href*='security'], a[aria-label*='Google Account'], a[aria-label*='Tài khoản Google']"),
     hasGoogleSignInCta: anyVis("a[href*='accounts.google.com/ServiceLogin'], a[href*='accounts.google.com/v3/signin']"),
+    hasGeminiComposer: anyVis("rich-textarea .ql-editor[contenteditable='true'], div[data-test-id='prompt-input'][role='textbox'], [data-test-id='prompt-input'][contenteditable='true'], div.ql-editor[role='textbox'], div[contenteditable='true'][role='textbox'], rich-textarea div[contenteditable='true']"),
+    hasGeminiAccount: anyVis("a[aria-label*='Google Account' i], button[aria-label*='Google Account' i], a[aria-label*='Tài khoản Google' i], button[aria-label*='Tài khoản Google' i], a[href*='accounts.google.com/SignOutOptions'], a[href*='accounts.google.com/ManageAccount'], [data-ogpc] button, [data-ogpc] a, header img[src*='googleusercontent.com'], img[alt*='profile picture' i], img[alt*='ảnh đại diện' i]"),
+    hasGeminiLoginCta: anyVis("a[aria-label='Sign in'], button[aria-label='Sign in'], a[aria-label='Đăng nhập'], button[aria-label='Đăng nhập'], a[href*='accounts.google.com/ServiceLogin'], a[href*='accounts.google.com/InteractiveLogin'], a[href*='accounts.google.com/v3/signin'], a[href*='accounts.google.com/AccountChooser']")
+      || Array.from(document.querySelectorAll('button, a')).some((el) => isVis(el) && /^(sign in|đăng nhập)$/i.test((el.textContent || '').trim())),
+    hasGeminiExpiredSession: Array.from(document.querySelectorAll("[role='dialog']")).some((el) => isVis(el) && /session expired|phiên đã hết hạn/i.test((el.innerText || el.textContent || ''))),
     bodyText
   };
 }"""
@@ -986,6 +992,33 @@ def _classify_auth_page(
         if "facebook.com" in lower_url:
             return "ready", "Facebook loaded without login gate."
         return "needs_login", f"Unexpected Facebook URL ({final_url})."
+
+    if name == "gemini":
+        lower_body = body_text.lower()
+        if "myaccount.google.com/restrictions" in lower_url or (
+            ("review service restriction" in lower_body and "entire service unavailable" in lower_body)
+            or ("xem hạn chế về dịch vụ" in lower_body and "toàn bộ dịch vụ không hoạt động" in lower_body)
+        ):
+            return "challenge", "Google restricted Gemini service access on this account."
+        if re.search(
+            r"unusual traffic|tôi không phải là người máy|lưu lượng truy cập bất thường|recaptcha",
+            body_text,
+            re.IGNORECASE,
+        ):
+            return "challenge", "Gemini verification or anti-bot challenge detected."
+        if signals.get("hasGeminiExpiredSession"):
+            return "needs_login", "Gemini session has expired."
+        if signals.get("hasGeminiLoginCta") and not signals.get("hasGeminiAccount"):
+            return "needs_login", "Gemini shows Sign in CTA without an authenticated Google account."
+        if signals.get("hasGeminiComposer") and signals.get("hasGeminiAccount"):
+            return "ready", "Gemini workspace and authenticated Google account are ready."
+        if signals.get("hasGeminiComposer") and not signals.get("hasGeminiLoginCta"):
+            return "ready", "Gemini composer loaded without login gate."
+        if signals.get("hasGeminiAccount") and "gemini.google.com" in lower_url:
+            return "ready", "Gemini authenticated Google session loaded."
+        if "sign in to try tools" in lower_body:
+            return "needs_login", "Gemini requires sign-in ('Sign in to try tools')."
+        return "needs_login", f"Gemini did not expose an authenticated workspace ({final_url})."
 
     return "ready", f"Loaded {final_url}."
 
@@ -1191,7 +1224,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--targets",
         nargs="+",
         default=None,
-        help="Targets to check (youtube, google, chatgpt, facebook, or URLs). Default: all.",
+        help="Targets to check (youtube, google, chatgpt, facebook, gemini, or URLs). Default: all.",
     )
     auth_p.add_argument(
         "--screenshot-dir",
