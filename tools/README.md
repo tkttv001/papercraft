@@ -62,4 +62,23 @@ python tools/upload_youtube.py --package exports/ep01-carcassonne/youtube-packag
 python tools/upload_youtube.py --package exports/ep01-carcassonne/youtube-package.md --asset short01 --visibility private
 ```
 
+## 3. Facebook Meta Business Suite Upload (`tools/upload_facebook.py`)
+
+Uses the same `.profiles/life` Chrome CDP session and CDP `DOM.setFileInputFiles` so full 1080p MP4 masters (1.0-1.6 GB) and Reels attach without the 50 MiB sandbox limit:
+
+```powershell
+# 1. Sign into Facebook once in .profiles/life and verify Folded Systems Business Suite access
+python tools/upload_facebook.py login
+
+# 2. Inspect live Meta Business Suite composer DOM & capture verification screenshots
+python tools/upload_facebook.py inspect-ui
+
+# 3. Schedule one episode concurrently (1 main Feed Video + 2 Reels) or run the full queue
+python tools/upload_facebook.py schedule-episode --ep s1e01-roman-aqueduct
+python tools/upload_facebook.py schedule-queue
+
+# 4. Verify scheduled posts list against studio/facebook_schedule.json
+python tools/upload_facebook.py verify-scheduled
+```
+
 > **Shell persistence note:** In a normal interactive terminal, `start` leaves detached Chrome running across commands. In environments that wrap each command in an OS job object that terminates child processes on exit, run `start`, `check-auth`, and `upload_youtube.py` in the same shell session (or let `ensure_attached_cdp` auto-start Chrome inside that session).

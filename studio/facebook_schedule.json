@@ -1,0 +1,588 @@
+{
+  "page": {
+    "name": "Folded Systems",
+    "username": "foldedsystems",
+    "url": "https://www.facebook.com/foldedsystems",
+    "profile_id": "61597448036266",
+    "asset_id": "1484190744782083",
+    "youtube_channel_id": "UCzLFJDQ5Dj5JI7cGbm5NWwQ",
+    "youtube_channel_url": "https://www.youtube.com/channel/UCzLFJDQ5Dj5JI7cGbm5NWwQ",
+    "categories": [
+      "Education",
+      "Science, technology and engineering",
+      "Digital creator"
+    ],
+    "bio": "How cities, canals & megastructures work — rebuilt as 3D miniature papercraft worlds.",
+    "action_button": {
+      "type": "Watch now",
+      "url": "https://www.youtube.com/channel/UCzLFJDQ5Dj5JI7cGbm5NWwQ"
+    },
+    "branding_verified": {
+      "avatar": true,
+      "banner": true,
+      "avatar_posted_at": "2026-12-08T22:49:00+07:00",
+      "banner_posted_at": "2026-12-08T22:50:00+07:00"
+    },
+    "business_suite_url": "https://business.facebook.com/latest/content_calendar?asset_id=1484190744782083",
+    "timezone_ui": "Asia/Ho_Chi_Minh (+07:00)"
+  },
+  "excluded_episodes": [
+    "ep01-carcassonne"
+  ],
+  "episodes": [
+    {
+      "id": "s1e01-roman-aqueduct",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 1,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How Roman Aqueducts Moved Millions of Liters With Zero Pumps",
+          "filename": "s1e01-roman-aqueduct-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-10T23:00:00+07:00",
+            "ny_local": "2026-12-10T11:00:00-05:00",
+            "utc": "2026-12-10T16:00:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-10T23:00:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T18:27:12.710561+00:00",
+          "video_size_bytes": 1580154887,
+          "thumbnail_uploaded": false,
+          "subtitles_uploaded": false,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "10 December 2026",
+            "applied_time": "23:00"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T182712Z-s1e01-roman-aqueduct-main-scheduled.png"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "How Romans Built a 50km Slope Without Lasers",
+          "filename": "short01-gravity-slope-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-11T23:30:00+07:00",
+            "ny_local": "2026-12-11T11:30:00-05:00",
+            "utc": "2026-12-11T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-11T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T18:05:29.657351+00:00",
+          "video_size_bytes": 106279648,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "11 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T180528Z-s1e01-roman-aqueduct-short01-scheduled.png"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "The Roman Stone Basin That Rationed Water Automatically",
+          "filename": "short02-castellum-splitter-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-13T23:30:00+07:00",
+            "ny_local": "2026-12-13T11:30:00-05:00",
+            "utc": "2026-12-13T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-13T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T18:05:26.668976+00:00",
+          "video_size_bytes": 88367528,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "13 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T180525Z-s1e01-roman-aqueduct-short02-scheduled.png"
+        }
+      }
+    },
+    {
+      "id": "s1e02-panama-canal",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 2,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How the Panama Canal Lifts Massive Ships Over a Mountain Range",
+          "filename": "s1e02-panama-canal-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-15T23:00:00+07:00",
+            "ny_local": "2026-12-15T11:00:00-05:00",
+            "utc": "2026-12-15T16:00:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-15T23:00:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:52:15.195930+00:00",
+          "video_size_bytes": 1365947637,
+          "thumbnail_uploaded": false,
+          "subtitles_uploaded": false,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "15 December 2026",
+            "applied_time": "23:00"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T195214Z-s1e02-panama-canal-main-scheduled.png"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "How the Panama Canal Lifts Ships 26m With Zero Pumps",
+          "filename": "short01-gravity-locks-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-16T23:30:00+07:00",
+            "ny_local": "2026-12-16T11:30:00-05:00",
+            "utc": "2026-12-16T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-16T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:34:46.995398+00:00",
+          "video_size_bytes": 79190090,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "16 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T193446Z-s1e02-panama-canal-short01-scheduled.png"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "Why Panama Canal Trains Tow Ships Up 45-Degree Ramps",
+          "filename": "short02-mule-locomotives-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-17T23:30:00+07:00",
+            "ny_local": "2026-12-17T11:30:00-05:00",
+            "utc": "2026-12-17T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-17T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:36:56.158081+00:00",
+          "video_size_bytes": 100605347,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "17 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T193655Z-s1e02-panama-canal-short02-scheduled.png"
+        }
+      }
+    },
+    {
+      "id": "s1e03-dutch-polders",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 3,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How the Dutch Built a Country Below Sea Level",
+          "filename": "s1e03-dutch-polders-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-19T22:00:00+07:00",
+            "ny_local": "2026-12-19T10:00:00-05:00",
+            "utc": "2026-12-19T15:00:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-19T22:00:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T18:48:53.304873+00:00",
+          "video_size_bytes": 1426480601,
+          "thumbnail_uploaded": false,
+          "subtitles_uploaded": false,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "19 December 2026",
+            "applied_time": "22:00"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T184852Z-s1e03-dutch-polders-main-scheduled.png"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "Why Dutch Windmills Needed 3 Steps to Pump Water Uphill",
+          "filename": "short01-three-stage-windmills-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-20T23:30:00+07:00",
+            "ny_local": "2026-12-20T11:30:00-05:00",
+            "utc": "2026-12-20T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-20T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:36:13.597286+00:00",
+          "video_size_bytes": 79225065,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "20 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T193613Z-s1e03-dutch-polders-short01-scheduled.png"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Clay Sea Dikes & Screws Kept Holland From Flooding",
+          "filename": "short02-sea-dike-defense-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-21T23:30:00+07:00",
+            "ny_local": "2026-12-21T11:30:00-05:00",
+            "utc": "2026-12-21T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-21T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:37:02.524270+00:00",
+          "video_size_bytes": 78645332,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "21 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T193702Z-s1e03-dutch-polders-short02-scheduled.png"
+        }
+      }
+    },
+    {
+      "id": "s1e04-venice-lagoon",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 4,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "Why Venice Doesn't Sink — Inside the Lagoon's Hidden Engineering",
+          "filename": "s1e04-venice-lagoon-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-26T22:00:00+07:00",
+            "ny_local": "2026-12-26T10:00:00-05:00",
+            "utc": "2026-12-26T15:00:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-26T22:00:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:01:11.306797+00:00",
+          "video_size_bytes": 1148013402,
+          "thumbnail_uploaded": false,
+          "subtitles_uploaded": false,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "26 December 2026",
+            "applied_time": "22:00"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T190110Z-s1e04-venice-lagoon-main-scheduled.png"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "Why Venice's Wooden Pilings Never Rotted Underwater",
+          "filename": "short01-petrified-piles-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-27T23:30:00+07:00",
+            "ny_local": "2026-12-27T11:30:00-05:00",
+            "utc": "2026-12-27T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-27T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:38:25.610856+00:00",
+          "video_size_bytes": 90176233,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "27 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T193824Z-s1e04-venice-lagoon-short01-scheduled.png"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Hidden Underwater Gates Stop Venice From Flooding",
+          "filename": "short02-venice-flood-gates-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-28T23:30:00+07:00",
+            "ny_local": "2026-12-28T11:30:00-05:00",
+            "utc": "2026-12-28T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-28T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:38:46.244355+00:00",
+          "video_size_bytes": 63672097,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "28 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T193845Z-s1e04-venice-lagoon-short02-scheduled.png"
+        }
+      }
+    },
+    {
+      "id": "s1e05-persian-qanat",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 5,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "The 3,000-Year-Old Underground Water Grid Under a Desert",
+          "filename": "s1e05-persian-qanat-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-29T23:00:00+07:00",
+            "ny_local": "2026-12-29T11:00:00-05:00",
+            "utc": "2026-12-29T16:00:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-29T23:00:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:18:22.962241+00:00",
+          "video_size_bytes": 1281132762,
+          "thumbnail_uploaded": false,
+          "subtitles_uploaded": false,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "29 December 2026",
+            "applied_time": "23:00"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T191822Z-s1e05-persian-qanat-main-scheduled.png"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "How Persia Hid Entire Rivers Under the Desert",
+          "filename": "short01-mother-well-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-30T23:30:00+07:00",
+            "ny_local": "2026-12-30T11:30:00-05:00",
+            "utc": "2026-12-30T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-30T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:39:00.921676+00:00",
+          "video_size_bytes": 77383788,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "30 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T193900Z-s1e05-persian-qanat-short01-scheduled.png"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "The Sinking Copper Bowl That Rationed Desert Water",
+          "filename": "short02-desert-oasis-clock-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2026-12-31T23:30:00+07:00",
+            "ny_local": "2026-12-31T11:30:00-05:00",
+            "utc": "2026-12-31T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2026-12-31T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:40:02.253045+00:00",
+          "video_size_bytes": 79291696,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "31 December 2026",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T194001Z-s1e05-persian-qanat-short02-scheduled.png"
+        }
+      }
+    },
+    {
+      "id": "s1e06-angkor-hydraulic",
+      "series_id": "s1",
+      "playlist_name": "Series 1: Hydraulic Wonders",
+      "episode_index": 6,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How Angkor's Hydraulic Grid Fed 750,000 People Year-Round",
+          "filename": "s1e06-angkor-hydraulic-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-02T22:00:00+07:00",
+            "ny_local": "2027-01-02T10:00:00-05:00",
+            "utc": "2027-01-02T15:00:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2027-01-02T22:00:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:18:35.958896+00:00",
+          "video_size_bytes": 1088776546,
+          "thumbnail_uploaded": false,
+          "subtitles_uploaded": false,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "2 January 2027",
+            "applied_time": "22:00"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T191834Z-s1e06-angkor-hydraulic-main-scheduled.png"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "How Angkor Built Giant Water Boxes Above Ground",
+          "filename": "short01-baray-reservoir-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-03T23:30:00+07:00",
+            "ny_local": "2027-01-03T11:30:00-05:00",
+            "utc": "2027-01-03T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2027-01-03T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:52:36.097364+00:00",
+          "video_size_bytes": 69123262,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "3 January 2027",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T195235Z-s1e06-angkor-hydraulic-short01-scheduled.png"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "Why Angkor's Stone Towers Never Sank Into Mud",
+          "filename": "short02-floating-sand-foundation-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-04T23:30:00+07:00",
+            "ny_local": "2027-01-04T11:30:00-05:00",
+            "utc": "2027-01-04T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2027-01-04T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:52:36.926678+00:00",
+          "video_size_bytes": 82940082,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "4 January 2027",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T195236Z-s1e06-angkor-hydraulic-short02-scheduled.png"
+        }
+      }
+    },
+    {
+      "id": "s2e01-tokyo-rail-hub",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 7,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How Tokyo's Rail Hub Moves 3.5 Million People Without Colliding",
+          "filename": "s2e01-tokyo-rail-hub-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-05T23:00:00+07:00",
+            "ny_local": "2027-01-05T11:00:00-05:00",
+            "utc": "2027-01-05T16:00:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2027-01-05T23:00:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:27:53.845537+00:00",
+          "video_size_bytes": 848638364,
+          "thumbnail_uploaded": false,
+          "subtitles_uploaded": false,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "5 January 2027",
+            "applied_time": "23:00"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T192753Z-s2e01-tokyo-rail-hub-main-scheduled.png"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "How Tokyo Moves 3.5M Rail Riders Without Colliding",
+          "filename": "short01-three-level-rail-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-06T23:30:00+07:00",
+            "ny_local": "2027-01-06T11:30:00-05:00",
+            "utc": "2027-01-06T16:30:00Z"
+          },
+          "status": "scheduled",
+          "scheduled_at": "2027-01-06T23:30:00+07:00",
+          "notes": null,
+          "uploaded_at": "2026-12-08T19:52:41.303663+00:00",
+          "video_size_bytes": 64517966,
+          "date_time_applied": {
+            "prefill_date": "9 December 2026",
+            "applied_date": "6 January 2027",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261208T195241Z-s2e01-tokyo-rail-hub-short01-scheduled.png"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Tokyo Runs Packed Trains 90 Seconds Apart",
+          "filename": "short02-ninety-second-trains-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-07T23:30:00+07:00",
+            "ny_local": "2027-01-07T11:30:00-05:00",
+            "utc": "2027-01-07T16:30:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Target date 7/1/2027 (2027-01-07T23:30:00+07:00) exceeds Meta scheduling window.",
+          "earliest_schedulable_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "id": "s2e02-rotterdam-port",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 8,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How an Automated Mega-Port Moves 10,000 Containers by Dawn",
+          "filename": "s2e02-rotterdam-port-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-09T22:00:00+07:00",
+            "ny_local": "2027-01-09T10:00:00-05:00",
+            "utc": "2027-01-09T15:00:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-09.",
+          "earliest_schedulable_on": "2026-12-11"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "How Automated Port Cranes Unload Ships Driverless",
+          "filename": "short01-automated-gantry-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-10T23:30:00+07:00",
+            "ny_local": "2027-01-10T11:30:00-05:00",
+            "utc": "2027-01-10T16:30:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-09.",
+          "earliest_schedulable_on": "2026-12-12"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Ghost Ports Sort 10,000 Containers by Dawn",
+          "filename": "short02-ghost-port-night-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-11T23:30:00+07:00",
+            "ny_local": "2027-01-11T11:30:00-05:00",
+            "utc": "2027-01-11T16:30:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-09.",
+          "earliest_schedulable_on": "2026-12-13"
+        }
+      }
+    }
+  ]
+}
