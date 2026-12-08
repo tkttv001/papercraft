@@ -11,6 +11,8 @@ on a page error, a clipping hero, a walk that does not arrive or a video whose f
                               [--audio] [--loop] [--paper-ratio 18] [--lufs -16] [--paper-gain 0]
                               [--paper-wav PATH] [--music-wav PATH]
                               [--png-frames] [--verify-frames N]
+                              [--gpu auto|high|low] [--encoder auto|nvenc|libx264]
+                              [--batch-json FILE]
 
 --size: WxH, a ratio (9:16 = 1080x1920: the short side 1080) or a format (references/formats.md):
     1080p 1920x1080 | 720p | 1440p | 4k 3840x2160 | reel / story / tiktok / shorts / vertical 1080x1920 |
@@ -53,7 +55,7 @@ never normalised. A paper stem with under ~78 % of its energy below 1.5 kHz gets
 The music fades out over the clip's last second or less; --loop leaves it unfaded, for a film whose end runs back
 into its start (render the score without its own fades too: references/sound.md).
 """
-import argparse, base64, functools, http.server, json, math, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, wave
+import argparse, base64, concurrent.futures, functools, http.server, json, math, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, wave
 
 FORMATS = {
     '720p': (1280, 720), '1080p': (1920, 1080), '1440p': (2560, 1440), '4k': (3840, 2160), 'uhd': (3840, 2160),
@@ -298,14 +300,79 @@ def extract_verify_frames(mp4, out_dir, count, dur):
     os.makedirs(out_dir, exist_ok=True)
     for old in os.listdir(out_dir):
         if re.fullmatch(r'v_\d+_[\d.]+s\.png', old): os.remove(os.path.join(out_dir, old))
-    paths = []
+    targets = []
     for i in range(count):
         t = dur * (0.08 + 0.84 * i / max(1, count - 1)) if count > 1 else dur * 0.5
-        p = os.path.join(out_dir, f'v_{i + 1:02d}_{t:.2f}s.png')
+        targets.append((t, os.path.join(out_dir, f'v_{i + 1:02d}_{t:.2f}s.png')))
+
+    def _extract(item):
+        t, p = item
         r = subprocess.run([exe, '-y', '-loglevel', 'error', '-ss', f'{t:.3f}', '-i', mp4, '-frames:v', '1', p], capture_output=True, text=True)
-        if r.returncode == 0 and os.path.exists(p):
-            paths.append(p)
-    return paths
+        return p if r.returncode == 0 and os.path.exists(p) else None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, count)) as pool:
+        return [p for p in pool.map(_extract, targets) if p is not None]
+
+
+def chrome_gpu_args(gpu='auto', os_name=None):
+    """Chrome launch flags for GPU selection (`auto` / `high` prefer dGPU on Windows)."""
+    plat = os.name if os_name is None else os_name
+    if plat == 'nt':
+        if gpu in ('auto', 'high'):
+            return ['--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=d3d11', '--force_high_performance_gpu']
+        return ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11']
+    return ['--enable-gpu', '--ignore-gpu-blocklist']
+
+
+@functools.lru_cache(maxsize=16)
+def detect_nvenc(ffmpeg_exe):
+    """Return True if `ffmpeg_exe` can encode H.264 via NVENC (`h264_nvenc`). Cached per executable path."""
+    if not ffmpeg_exe:
+        return False
+    try:
+        r = subprocess.run(
+            [ffmpeg_exe, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+             '-i', 'color=c=black:s=256x144:d=0.05', '-frames:v', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-'],
+            capture_output=True, text=True, timeout=10,
+        )
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def resolve_video_encoder(ffmpeg_exe, requested='auto', width=0, height=0):
+    """Resolve `'h264_nvenc'` vs `'libx264'`; fail fast if `'nvenc'` is explicitly requested but unusable."""
+    if requested not in ('auto', 'nvenc', 'libx264'):
+        raise SystemExit(f'capture.py: --encoder {requested!r}: use auto, nvenc, or libx264')
+    if requested == 'libx264':
+        return 'libx264'
+    dims_ok = width >= 160 and height >= 160
+    if requested == 'nvenc':
+        if not dims_ok:
+            raise SystemExit(f'capture.py: --encoder nvenc requires frame size >= 160x160 (got {width}x{height})')
+        if not detect_nvenc(ffmpeg_exe):
+            raise SystemExit(f'capture.py: --encoder nvenc requested, but h264_nvenc is unavailable in {ffmpeg_exe or "ffmpeg"}')
+        return 'h264_nvenc'
+    return 'h264_nvenc' if (dims_ok and detect_nvenc(ffmpeg_exe)) else 'libx264'
+
+
+def read_gpu_renderer(pg):
+    """Return WebGL UNMASKED_RENDERER_WEBGL from the page's canvas (or a probe WebGL canvas)."""
+    return pg.evaluate("""() => {
+      try {
+        const cv = document.querySelector('canvas');
+        let gl = cv ? (cv.getContext('webgl2') || cv.getContext('webgl')) : null;
+        if (!gl) {
+          const probe = document.createElement('canvas');
+          gl = probe.getContext('webgl2') || probe.getContext('webgl');
+        }
+        if (!gl) return null;
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        return dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      } catch {
+        return null;
+      }
+    }""")
 
 
 def capture_webcodecs(pg, hook, W, H, sec, fps, keys, start, way, h264_path, upload_state, upload_url):
@@ -327,11 +394,12 @@ def capture_webcodecs(pg, hook, W, H, sec, fps, keys, start, way, h264_path, upl
       }
       const base = { width: W, height: H, framerate: fps, avc: { format: 'annexb' } };
       const rate = Math.min(240_000_000, Math.max(40_000_000, Math.round(W * H * fps * 1.2)));
-      // a fixed quantizer first (constant quality, whatever the content), then a generous bitrate
+      // a fixed quantizer first (constant quality, whatever the content), then prefer-hardware variable/constant bitrate, then software fallbacks
       const tries = [
         [{ bitrateMode: 'quantizer', hardwareAcceleration: 'prefer-hardware' }, 16],
-        [{ bitrateMode: 'quantizer' }, 16],
+        [{ bitrate: rate, bitrateMode: 'variable', hardwareAcceleration: 'prefer-hardware' }, null],
         [{ bitrate: rate, bitrateMode: 'constant', hardwareAcceleration: 'prefer-hardware' }, null],
+        [{ bitrateMode: 'quantizer' }, 16],
         [{ bitrate: rate }, null],
       ];
       for (const [extra, qp] of tries) for (const codec of ['avc1.640033', 'avc1.64002a', 'avc1.4d0033']) {
@@ -355,25 +423,34 @@ def capture_webcodecs(pg, hook, W, H, sec, fps, keys, start, way, h264_path, upl
               const cv = document.querySelector('canvas');
               const n = Math.max(1, Math.round(sec * fps));
               const gop = Math.max(1, Math.round(fps / 2)), frameUs = Math.round(1e6 / fps);
-              let encErr = null;
-              let pending = [], pendingBytes = 0, seq = 0;
-              const flushBytes = async () => {
+              let encErr = null, uploadErr = null;
+              let pending = [], pendingBytes = 0, seq = 0, inFlight = 0;
+              let uploadChain = Promise.resolve();
+              const queueFlush = () => {
                 if (!pending.length) return;
                 const merged = new Uint8Array(pendingBytes);
                 let off = 0;
                 for (const c of pending) { merged.set(c, off); off += c.byteLength; }
                 pending = []; pendingBytes = 0;
-                for (let tries = 0; ; tries++) {   // numbered chunks: a retry after a dropped connection is written once
-                  try {
-                    const resp = await fetch(`${url}/${seq}`, { method: 'POST', body: merged });
-                    if (resp.ok) break;
-                    throw new Error('chunk upload failed: ' + resp.status);
-                  } catch (e) {
-                    if (tries >= 3) throw e;
-                    await new Promise((r) => setTimeout(r, 200));
+                const chunkSeq = seq++;
+                inFlight++;
+                uploadChain = uploadChain.then(async () => {
+                  if (uploadErr) return;
+                  for (let tries = 0; ; tries++) {   // numbered chunks: a retry after a dropped connection is written once
+                    try {
+                      const resp = await fetch(`${url}/${chunkSeq}`, { method: 'POST', body: merged });
+                      if (resp.ok) break;
+                      throw new Error('chunk upload failed: ' + resp.status);
+                    } catch (e) {
+                      if (tries >= 3) throw e;
+                      await new Promise((r) => setTimeout(r, 200));
+                    }
                   }
-                }
-                seq++;
+                }).catch((e) => {
+                  if (!uploadErr) uploadErr = e;
+                }).finally(() => {
+                  inFlight--;
+                });
               };
               const enc = new VideoEncoder({
                 output: (chunk) => {
@@ -400,6 +477,7 @@ def capture_webcodecs(pg, hook, W, H, sec, fps, keys, start, way, h264_path, upl
               let wi = 0;
               for (let i = 0; i < n; i++) {
                 if (encErr) throw new Error(encErr);
+                if (uploadErr) throw uploadErr;
                 if (way && way.length) {
                   while (wi < way.length) {
                     const h = P.heroPos;
@@ -413,15 +491,28 @@ def capture_webcodecs(pg, hook, W, H, sec, fps, keys, start, way, h264_path, upl
                 const vf = new VideoFrame(cv, { timestamp: Math.round((i + 1) * 1e6 / fps), duration: frameUs });
                 enc.encode(vf, opts((i % gop) === 0));
                 vf.close();
-                while (enc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 1));
-                if (pendingBytes >= 524288) await flushBytes();
+                while (enc.encodeQueueSize > 8) {
+                  if (encErr) throw new Error(encErr);
+                  if (uploadErr) throw uploadErr;
+                  await new Promise((r) => setTimeout(r, 1));
+                }
+                if (pendingBytes >= 4 * 1024 * 1024) {
+                  while (inFlight >= 2) {
+                    if (encErr) throw new Error(encErr);
+                    if (uploadErr) throw uploadErr;
+                    await new Promise((r) => setTimeout(r, 1));
+                  }
+                  queueFlush();
+                }
               }
               for (const k of keys) dispatchEvent(new KeyboardEvent('keyup', { code: k, key: k }));
               if (way && way.length) P.steer(null);
               await enc.flush();
               enc.close();
               if (encErr) throw new Error(encErr);
-              await flushBytes();
+              queueFlush();
+              await uploadChain;
+              if (uploadErr) throw uploadErr;
               const hp = P.heroPos ? [+P.heroPos.x.toFixed(1), +P.heroPos.z.toFixed(1)] : null;
               return { ok: true, frames: n, wi, heroPos: hp };
             }""", {'hook': hook, 'W': W, 'H': H, 'sec': sec, 'fps': fps, 'keys': keys, 'start': start, 'way': way,
@@ -436,30 +527,43 @@ def capture_webcodecs(pg, hook, W, H, sec, fps, keys, start, way, h264_path, upl
 def detect_colour(h264_path):
     """Which range and matrix did the encoder write? Decodes the calibration frame under each reading and keeps the
     one closest to the patches drawn. Returns (range, matrix, mean error in levels, ffmpeg colourspace tag) or None."""
-    exe, best = shutil.which('ffmpeg'), None
-    for rng in ('pc', 'tv'):
-        for mat, tag in (('bt709', 'bt709'), ('bt601', 'smpte170m')):
-            r = subprocess.run([exe, '-v', 'error', '-color_range', rng, '-colorspace', tag, '-f', 'h264', '-i', h264_path, '-vf',
-                                f'select=eq(n\\,0),scale=in_range={rng}:in_color_matrix={mat}:out_color_matrix=bt709:out_range=pc,format=rgb24,scale=32:16:flags=neighbor',
-                                '-frames:v', '1', '-f', 'rawvideo', '-'], capture_output=True)
-            px = r.stdout
-            if r.returncode or len(px) < 32 * 16 * 3:
-                continue
-            err = 0.0
-            for i, want in enumerate(CAL):
-                o = (((i // 4) * 8 + 4) * 32 + (i % 4) * 8 + 4) * 3
-                err += sum(abs(px[o + k] - want[k]) for k in range(3)) / 3
-            err /= len(CAL)
-            if best is None or err < best[2]:
-                best = (rng, mat, err, tag)
+    exe = shutil.which('ffmpeg')
+    if not exe:
+        return None
+    combos = [(rng, mat, tag) for rng in ('pc', 'tv') for mat, tag in (('bt709', 'bt709'), ('bt601', 'smpte170m'))]
+
+    def _probe(combo):
+        rng, mat, tag = combo
+        r = subprocess.run([exe, '-v', 'error', '-color_range', rng, '-colorspace', tag, '-f', 'h264', '-i', h264_path, '-vf',
+                            f'select=eq(n\\,0),scale=in_range={rng}:in_color_matrix={mat}:out_color_matrix=bt709:out_range=pc,format=rgb24,scale=32:16:flags=neighbor',
+                            '-frames:v', '1', '-f', 'rawvideo', '-'], capture_output=True)
+        px = r.stdout
+        if r.returncode or len(px) < 32 * 16 * 3:
+            return None
+        err = 0.0
+        for i, want in enumerate(CAL):
+            o = (((i // 4) * 8 + 4) * 32 + (i % 4) * 8 + 4) * 3
+            err += sum(abs(px[o + k] - want[k]) for k in range(3)) / 3
+        err /= len(CAL)
+        return (rng, mat, err, tag)
+
+    best = None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        for res in pool.map(_probe, combos):
+            if res is not None and (best is None or res[2] < best[2]):
+                best = res
     return best
 
 
-def encode_mp4(source, colour, fps, n, mp4, paper_wav=None, music_wav=None, paper_ratio=18.0, lufs=-16.0, paper_gain=0.0, loop=False):
+def encode_mp4(source, colour, fps, n, mp4, paper_wav=None, music_wav=None, paper_ratio=18.0, lufs=-16.0, paper_gain=0.0, loop=False,
+               encoder='auto', width=0, height=0):
     """PNG frames (colour None) or the WebCodecs stream (colour from detect_colour: its calibration frame is dropped)
     plus optional stems -> the MP4 every platform takes: H.264 High, yuv420p, BT.709 tagged, limited range, a closed GOP
     of half a second, +faststart, exactly n frames. Returns the written path or None."""
     exe = shutil.which('ffmpeg')
+    chosen_encoder = resolve_video_encoder(exe, encoder, width, height)
+    if not exe:
+        raise SystemExit('capture.py: ffmpeg is not on PATH')
     sec = n / fps
     cmd = [exe, '-y', '-loglevel', 'error']
     to709 = 'out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv'
@@ -521,9 +625,15 @@ def encode_mp4(source, colour, fps, n, mp4, paper_wav=None, music_wav=None, pape
         cmd += ['-filter_complex', f'{mix};[mix]volume={gain:.2f}dB,apad,atrim=0:{sec:.4f}[aout]']
         audio = ['-map', '0:v:0', '-map', '[aout]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
 
+    gop = str(max(1, round(fps / 2)))
+    if chosen_encoder == 'h264_nvenc':
+        vcodec = ['-c:v', 'h264_nvenc', '-profile:v', 'high', '-preset', 'p4' if colour else 'p5',
+                  '-rc', 'vbr', '-cq', '19', '-b:v', '0', '-spatial-aq', '1', '-g', gop, '-bf', '2']
+    else:
+        vcodec = ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium' if colour else 'slow',
+                  '-crf', '18', '-g', gop, '-bf', '2']
     tmp_mp4 = mp4 + '.tmp.mp4'
-    cmd += ['-vf', vf, '-frames:v', str(n), '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium' if colour else 'slow', '-crf', '18',
-            '-g', str(max(1, round(fps / 2))), '-bf', '2',
+    cmd += ['-vf', vf, '-frames:v', str(n), *vcodec,
             '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
             *(audio or ['-an']), '-movflags', '+faststart', tmp_mp4]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -535,11 +645,280 @@ def encode_mp4(source, colour, fps, n, mp4, paper_wav=None, music_wav=None, pape
     return safe_replace(tmp_mp4, mp4)
 
 
-def main():
-    try:
-        sys.stdout.reconfigure(line_buffering=True)
-    except Exception:
-        pass
+def _resolve_existing_file(path, root, label):
+    if not path:
+        return None
+    if os.path.isfile(path):
+        return path
+    rel = os.path.join(root, path) if not os.path.isabs(path) else path
+    if os.path.isfile(rel):
+        return rel
+    raise SystemExit(f'capture.py: {label} {path}: no such file')
+
+
+def _build_job(raw, a, root, idx=None):
+    prefix = f'batch job {idx}: ' if idx is not None else ''
+    if not isinstance(raw, dict):
+        raise SystemExit(f'capture.py: {prefix}expected JSON object')
+    shots_raw = raw.get('shots')
+    if shots_raw is None:
+        shots = ['overview']
+    elif isinstance(shots_raw, list) and shots_raw and all(isinstance(s, str) and s for s in shots_raw):
+        shots = shots_raw
+    else:
+        raise SystemExit(f'capture.py: {prefix}shots must be a non-empty list of shot strings')
+    page_spec = str(raw.get('page') if raw.get('page') is not None else a.page)
+    size_str = str(raw.get('size') if raw.get('size') is not None else a.size)
+    W, H = parse_size(size_str)
+    out_arg = str(raw.get('out') if raw.get('out') is not None else a.out)
+    out_dir = os.path.join(root, out_arg) if not os.path.isabs(out_arg) else out_arg
+    safe = raw.get('safe') if 'safe' in raw else a.safe
+    if safe == '':
+        safe = None
+    ss = str(raw.get('ss') if raw.get('ss') is not None else a.ss)
+    hook = str(raw.get('hook') if raw.get('hook') is not None else a.hook)
+    encoder = str(raw.get('encoder') if raw.get('encoder') is not None else a.encoder)
+    if encoder not in ('auto', 'nvenc', 'libx264'):
+        raise SystemExit(f'capture.py: {prefix}encoder {encoder!r}: use auto, nvenc, or libx264')
+    paper_wav = _resolve_existing_file(raw.get('paper_wav') if 'paper_wav' in raw else a.paper_wav, root, f'{prefix}paper_wav')
+    music_wav = _resolve_existing_file(raw.get('music_wav') if 'music_wav' in raw else a.music_wav, root, f'{prefix}music_wav')
+    planned = [plan(s) for s in shots]
+    if W % 2 or H % 2:
+        print(f'note: {W}x{H} has an odd side; H.264 (yuv420p) needs even sides for a video')
+    return {
+        'page_spec': page_spec,
+        'shots': shots,
+        'planned': planned,
+        'W': W,
+        'H': H,
+        'out_arg': out_arg,
+        'out_dir': out_dir,
+        'safe': safe,
+        'ss': ss,
+        'hook': hook,
+        'audio': bool(raw.get('audio') if 'audio' in raw else a.audio),
+        'loop': bool(raw.get('loop') if 'loop' in raw else a.loop),
+        'paper_wav': paper_wav,
+        'music_wav': music_wav,
+        'paper_ratio': float(raw.get('paper_ratio') if raw.get('paper_ratio') is not None else a.paper_ratio),
+        'lufs': float(raw.get('lufs') if raw.get('lufs') is not None else a.lufs),
+        'paper_gain': float(raw.get('paper_gain') if raw.get('paper_gain') is not None else a.paper_gain),
+        'png_frames': bool(raw.get('png_frames') if 'png_frames' in raw else a.png_frames),
+        'verify_frames': int(raw.get('verify_frames') if raw.get('verify_frames') is not None else a.verify_frames),
+        'encoder': encoder,
+    }
+
+
+def _load_jobs(a, root):
+    if a.batch_json:
+        if a.shots:
+            raise SystemExit('capture.py: pass either positional shots or --batch-json, not both')
+        try:
+            with open(a.batch_json, 'r', encoding='utf-8-sig') as fh:
+                data = json.load(fh)
+        except (OSError, json.JSONDecodeError) as e:
+            raise SystemExit(f'capture.py: --batch-json {a.batch_json}: {e}')
+        if isinstance(data, dict) and isinstance(data.get('jobs'), list):
+            raw_jobs = data['jobs']
+        elif isinstance(data, list):
+            raw_jobs = data
+        else:
+            raise SystemExit(f'capture.py: --batch-json {a.batch_json} must be a JSON array (or {{"jobs": [...]}})')
+        return [_build_job(item, a, root, idx=i) for i, item in enumerate(raw_jobs)]
+    return [_build_job({'shots': a.shots or ['overview']}, a, root)]
+
+
+def _ensure_page(browser, port, page, q, hook, W, H, pg, cur_key, logs, errors):
+    key = (page, q, hook)
+    if key == cur_key and pg is not None:
+        return pg, cur_key, False
+    if pg is not None:
+        pg.close()
+    pg = browser.new_page(viewport={'width': W, 'height': H})
+    pg.on('console', lambda m: logs.append(f'{m.type}: {m.text}') if m.type in ('error', 'warning') else None)
+    pg.on('pageerror', lambda e: errors.append(str(e)))
+    pg.on('crash', lambda *_: errors.append('the page crashed'))
+    pg.on('response', lambda r: errors.append(f'HTTP {r.status} loading {r.url}') if r.status >= 400 and r.request.resource_type in ('script', 'document') else None)
+    pg.on('requestfailed', lambda req: errors.append(f'request failed ({req.failure}) loading {req.url}') if req.resource_type in ('script', 'document') else None)
+    pg.goto(f'http://127.0.0.1:{port}/{page}?{q}')
+    hk = f'window[{json.dumps(hook)}]'
+    ready, e0 = False, len(errors)   # an error on an earlier page is reported at the end, not here
+    deadline = time.monotonic() + 300.0
+    while time.monotonic() < deadline and len(errors) == e0:
+        try:
+            pg.wait_for_function(f'{hk} && {hk}.ready', timeout=300)
+            ready = True
+            break
+        except Exception:
+            pass
+    if len(errors) > e0 or not ready:
+        print('the page failed while loading:' if len(errors) > e0 else f'the page never became ready (no window.{hook}.ready after 300 s):')
+        for e in errors: print('  PAGE ERROR', e)
+        for l in logs[:30]: print('  ', l[:300])
+        raise SystemExit(1)
+    s = pg.evaluate(f'{hk}.printStats ? {hk}.printStats(5) : null')
+    f = pg.evaluate(f'{hk}.frame || null')
+    fr = (f' | frame {f["w"]}x{f["h"]}, fovY {f["fovY"]:.1f}, mag {f.get("mag", 1):.2f}, print x{f.get("printScale", 1):.2f}' if f and 'fovY' in f else '')
+    print(f'[{q}] build {pg.evaluate(f"{hk}.buildMs")} ms, pieces {pg.evaluate(f"{hk}.pieces")}'
+          + (f', {s["prints"]} prints {s["printMs"]} ms ({s["mpx"]} Mpx)' if s else '') + fr)
+    gpu_renderer = read_gpu_renderer(pg)
+    print(f'  gpu: {gpu_renderer or "unavailable"}')
+    if s:
+        for e in s['top']: print(f'    {e["ms"]:6d} ms  {e["prints"]:4d} x {e["each"]:6.1f} ms  {e["at"]}')
+    # the hero's cards, standing and through his stride (references/mechanisms.md section 12)
+    page_failed = False
+    cl = pg.evaluate(f'{hk}.clips && {hk}.hasHero !== false ? {hk}.clips() : null')
+    if cl:
+        print(f'  hero: {len(cl)} card pair(s) cut into each other')
+        for c in cl[:12]: print(f'    {c["a"]} / {c["b"]}: {c["kind"]} by {c["depth"]} ({c["at"]})')
+        page_failed = True
+    elif cl is not None:
+        print('  hero: no card cuts into another, standing or walking')
+    return pg, key, page_failed
+
+
+def _execute_shot(pg, job, shot, planned_shot, upload_state, upload_url, ffmpeg_exe):
+    name, _, js, kind = planned_shot
+    W, H = job['W'], job['H']
+    out, hook, hk = job['out_dir'], job['hook'], f'window[{json.dumps(job["hook"])}]'
+    have_ffmpeg = bool(ffmpeg_exe)
+    failed = False
+    if kind == 'video':
+        sec, fps, keys, start, way = js
+        n = max(1, round(sec * fps))
+        used_encoder = resolve_video_encoder(ffmpeg_exe, job['encoder'], W, H) if have_ffmpeg else 'libx264'
+        if not have_ffmpeg and job['encoder'] == 'nvenc':
+            resolve_video_encoder(ffmpeg_exe, job['encoder'], W, H)
+        tmp_dir = tempfile.mkdtemp(prefix='papercraft_cap_')
+        h264_path = os.path.join(tmp_dir, 'raw.h264')
+        colour, wi, hero_end = None, 0, None
+        try:
+            why = ('--png-frames' if job['png_frames'] else '--safe draws over the canvas' if job['safe'] else '--ss above 1' if job['ss'] != '1'
+                   else 'an odd frame size' if (W % 2 or H % 2) else 'ffmpeg is not on PATH' if not have_ffmpeg else None)
+            if why is None:
+                try:
+                    wc = capture_webcodecs(pg, hook, W, H, sec, fps, keys, start, way, h264_path, upload_state, upload_url)
+                    if wc.get('ok') and os.path.getsize(h264_path) > 0:
+                        colour = detect_colour(h264_path)
+                        if colour and colour[2] <= 10.0:
+                            wi, hero_end = wc.get('wi', 0), wc.get('heroPos')
+                            print(f'{name}: {n} frames through WebCodecs ({wc["mode"]}) in {wc["elapsed"]:.2f} s ({n / max(0.001, wc["elapsed"]):.0f} fps); '
+                                  f'the encoder wrote {"full" if colour[0] == "pc" else "limited"}-range {colour[1]} (patches off by {colour[2]:.1f})')
+                        else:
+                            why, colour = 'the encoder\'s colours could not be verified' + (f' (patches off by {colour[2]:.0f} levels)' if colour else ''), None
+                    else:
+                        why = wc.get('reason', 'the encoder wrote nothing')
+                except SystemExit:
+                    raise
+                except Exception as e:
+                    why = 'the WebCodecs capture failed: ' + str(e).strip().splitlines()[0][:140]
+            if why is not None and not job['png_frames']:
+                print(f'{name}: PNG frames instead of the WebCodecs stream ({why})')
+
+            if not colour:
+                fdir = os.path.join(out, name)
+                os.makedirs(fdir, exist_ok=True)
+                for old in os.listdir(fdir):
+                    if re.fullmatch(r'f_\d{5}\.png', old): os.remove(os.path.join(fdir, old))
+                # restart and freeze the clock in ONE call (step(0) stops the page's live loop): left running
+                # between two calls it advances the world by a few real-time frames before the first step
+                pg.evaluate(f'() => {{ const P = {hk}; P.restart(); P.step(0); if ({start} > 0) P.step({start}); }}')
+                for k in keys: pg.evaluate('(k) => dispatchEvent(new KeyboardEvent("keydown", { code: k, key: k }))', k)
+                wi = 0
+                for i in range(n):
+                    if way:
+                        while wi < len(way):
+                            h = pg.evaluate(f'(() => {{ const h = {hk}.heroPos; return [h.x, h.z]; }})()')
+                            dx, dz = way[wi][0] - h[0], way[wi][1] - h[1]
+                            if dx * dx + dz * dz > 0.36: break
+                            wi += 1
+                        pg.evaluate(f'() => {hk}.steer({dx}, {dz})' if wi < len(way) else f'() => {hk}.steer(null)')
+                    pg.evaluate(f'() => {hk}.step({1 / fps}, {fps})')
+                    pg.screenshot(path=os.path.join(fdir, f'f_{i:05d}.png'))
+                for k in keys: pg.evaluate('(k) => dispatchEvent(new KeyboardEvent("keyup", { code: k, key: k }))', k)
+                if way:
+                    pg.evaluate(f'() => {hk}.steer(null)')
+                    hero_end = pg.evaluate(f'(() => {{ const h = {hk}.heroPos; return [+h.x.toFixed(1), +h.z.toFixed(1)]; }})()')
+
+            if way:
+                print(f'{name}: waypoints reached {wi} of {len(way)}, hero at {hero_end}')
+                if wi < len(way): failed = True
+            if not have_ffmpeg:
+                print(f'{name}: {n} frames at {fps:g} fps in {os.path.join(job["out_arg"], name)} (ffmpeg is not on PATH: no MP4)')
+                return failed
+
+            # the stems: the hook's (the paper sounds the harness logged, the scene's score) or the files given
+            paper_wav = prep_wav(job['paper_wav'], os.path.join(tmp_dir, 'paper.wav'), start, sec) if job['paper_wav'] else None
+            music_wav = prep_wav(job['music_wav'], os.path.join(tmp_dir, 'music.wav'), start, sec) if job['music_wav'] else None
+            if job['audio'] and (not paper_wav or not music_wav):
+                au_res = pg.evaluate(
+                    f'async ([dur, from, needPaper, needMusic]) => {hk}.renderAudio ? await {hk}.renderAudio(dur, {{ from, needPaper, needMusic }}) : null',
+                    [n / fps, start, not bool(paper_wav), not bool(music_wav)],
+                )
+                if au_res:
+                    for key, stem in (('paperWavB64', 'paper'), ('musicWavB64', 'music')):
+                        if (paper_wav if stem == 'paper' else music_wav) or not au_res.get(key): continue
+                        raw = os.path.join(tmp_dir, f'{stem}_hook.wav')
+                        with open(raw, 'wb') as wf:
+                            wf.write(base64.b64decode(au_res[key]))
+                        done = prep_wav(raw, os.path.join(tmp_dir, f'{stem}.wav'), 0.0, sec)
+                        if stem == 'paper': paper_wav = done
+                        else: music_wav = done
+                    if not paper_wav and not music_wav:
+                        print('  audio: no paper sound was logged in this window and the scene has no music renderer: a silent video')
+                else:
+                    print(f'  audio: window.{hook}.renderAudio is not available on this page (pass --paper-wav / --music-wav)')
+
+            mp4_target = os.path.join(out, name + '.mp4')
+            src = h264_path if colour else os.path.join(out, name)
+            written = encode_mp4(src, colour, fps, n, mp4_target, paper_wav=paper_wav, music_wav=music_wav,
+                                 paper_ratio=job['paper_ratio'], lufs=job['lufs'], paper_gain=job['paper_gain'],
+                                 loop=job['loop'], encoder=job['encoder'], width=W, height=H)
+            if not written:
+                return True
+            pr = probe_mp4(written)
+            if not (pr and pr['video']):
+                print(f'{name}: -> {written}  (ffprobe could not read it back)')
+                return True
+            v, au = pr['video'], pr['audio']
+            au_str = f' + {au["codec_name"]} {au["sample_rate"]} Hz {au["channels"]} ch' if au else ' (silent)'
+            print(f'{name}: -> {written}  [{v["codec_name"]} ({used_encoder}) {v["width"]}x{v["height"]} {v["pix_fmt"]} {pr["duration"]:.2f} s{au_str}, {pr["size"] / 1048576:.2f} MB]')
+            got = int(v.get('nb_frames') or 0)
+            if got != n:
+                print(f'  ERROR: the MP4 holds {got} frames, {n} were captured')
+                failed = True
+            if (paper_wav or music_wav) and not au:
+                print('  ERROR: the stems did not make it into the MP4')
+                failed = True
+            if job['verify_frames'] > 0:
+                vpaths = extract_verify_frames(written, os.path.join(out, f'{name}_verify'), job['verify_frames'], pr['duration'])
+                print(f'  verify frames ({len(vpaths)}): ' + ', '.join(os.path.basename(vp) for vp in vpaths))
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        return failed
+
+    if kind == 'walk':
+        r = pg.evaluate(f'(pts) => {{ const P = {hk}; P.restart(); P.step(3.2); const r = P.walkPath(pts); P.step(1 / 60); return r; }}', js)
+        r.pop('heights', None); print(f'{name}: walk {json.dumps(r)}')
+        if r.get('reached', 0) < r.get('of', 0): failed = True
+    elif kind == 'hold':
+        keys, sec = js
+        pg.evaluate(f'() => {{ const P = {hk}; P.restart(); P.step(3.2); }}')
+        for k in keys: pg.evaluate('(k) => dispatchEvent(new KeyboardEvent("keydown", { code: k, key: k }))', k)
+        pg.evaluate(f'() => {hk}.step({sec})')
+        for k in keys: pg.evaluate('(k) => dispatchEvent(new KeyboardEvent("keyup", { code: k, key: k }))', k)
+        pos = pg.evaluate(f'(() => {{ const h = {hk}.heroPos; return [+h.x.toFixed(2), +h.y.toFixed(2), +h.z.toFixed(2)]; }})()')
+        print(f'{name}: hero at {pos}')
+    else:
+        r = pg.evaluate(f'(() => {{ const P = {hk}; with (P) {{ {js} }} }})()')
+        if kind == 'at': print(f'{name}: hero at ({shot.split("=")[1]}), y {r}' + ('  (outside the walk field: blocked there)' if r is None else ''))
+    cards = pg.evaluate(f'{hk}.cards ? {hk}.cards() : null')
+    pg.screenshot(path=os.path.join(out, f'{name}.png'))
+    print(f'  -> {os.path.join(job["out_arg"], name + ".png")}' + (f'  ({cards} standing cards in frame)' if cards is not None else ''))
+    return failed
+
+
+def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('project'); ap.add_argument('shots', nargs='*')
     ap.add_argument('--page', default='index.html'); ap.add_argument('--out', default='frames')
@@ -555,201 +934,64 @@ def main():
     ap.add_argument('--paper-gain', type=float, default=0.0, help='without music: dB added to the paper stem (default 0: the kit\'s own level)')
     ap.add_argument('--png-frames', action='store_true', help='PNG screenshots per frame instead of WebCodecs (lossless frames, slower)')
     ap.add_argument('--verify-frames', type=int, default=0, help='extract N PNG frames from each final MP4 to look at')
-    a = ap.parse_args()
+    ap.add_argument('--gpu', choices=['auto', 'high', 'low'], default='auto', help='GPU selection preference on Windows: auto/high (dGPU) or low')
+    ap.add_argument('--encoder', choices=['auto', 'nvenc', 'libx264'], default='auto', help='MP4 video encoder: auto (prefer h264_nvenc), nvenc (fail-fast), or libx264')
+    ap.add_argument('--batch-json', default=None, help='JSON file of capture jobs to run sequentially in one Chrome instance')
+    return ap.parse_args(argv)
+
+
+def main():
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
+    a = parse_args()
+    root = os.path.abspath(a.project)
+    jobs = _load_jobs(a, root)
+    if not jobs:
+        return
+    ffmpeg_exe = shutil.which('ffmpeg')
+    for job in jobs:
+        if job['encoder'] == 'nvenc':
+            has_video = any(p[3] == 'video' for p in job['planned'])
+            if has_video:
+                resolve_video_encoder(ffmpeg_exe, 'nvenc', job['W'], job['H'])
+            elif not detect_nvenc(ffmpeg_exe):
+                raise SystemExit(f'capture.py: --encoder nvenc requested, but h264_nvenc is unavailable in {ffmpeg_exe or "ffmpeg"}')
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         raise SystemExit('capture.py needs Playwright: pip install playwright (and `playwright install chromium` if Chrome is not installed)')
-    for label, f in (('--paper-wav', a.paper_wav), ('--music-wav', a.music_wav)):
-        if f and not os.path.isfile(f):
-            raise SystemExit(f'capture.py: {label} {f}: no such file')
-    have_ffmpeg = bool(shutil.which('ffmpeg'))
-    root = os.path.abspath(a.project); out = os.path.join(root, a.out) if not os.path.isabs(a.out) else a.out
-    os.makedirs(out, exist_ok=True)
-    W, H = parse_size(a.size)
-    if W % 2 or H % 2:
-        print(f'note: {W}x{H} has an odd side; H.264 (yuv420p) needs even sides for a video')
-    page, _, page_q = a.page.partition('?')
-    hook, hk = a.hook, f'window[{json.dumps(a.hook)}]'
+    for job in jobs:
+        os.makedirs(job['out_dir'], exist_ok=True)
     upload_state = {'fp': None}
     port, upload_url = serve(root, upload_state)
-    failed = False
+    failed, is_batch = False, bool(a.batch_json)
+    logs, errors = [], []
     with sync_playwright() as p:
-        args = ['--enable-gpu', '--ignore-gpu-blocklist'] + (['--use-angle=d3d11'] if os.name == 'nt' else [])
+        args = chrome_gpu_args(a.gpu)
         try: b = p.chromium.launch(channel='chrome', headless=True, args=args)
         except Exception: b = p.chromium.launch(headless=True, args=args)
-        logs, errors = [], []
-        pg, cur = None, None
-        for shot in (a.shots or ['overview']):
-            name, query, js, kind = plan(shot)
-            q = '&'.join(t for t in ('capture', f'size={W}x{H}', f'ss={a.ss}' if a.ss != '1' else '',
-                                     f'safe={a.safe}' if a.safe else '', page_q, query) if t)
-            if q != cur:
-                if pg: pg.close()
-                pg = b.new_page(viewport={'width': W, 'height': H})
-                pg.on('console', lambda m: logs.append(f'{m.type}: {m.text}') if m.type in ('error', 'warning') else None)
-                pg.on('pageerror', lambda e: errors.append(str(e)))
-                pg.on('crash', lambda *_: errors.append('the page crashed'))
-                pg.on('response', lambda r: errors.append(f'HTTP {r.status} loading {r.url}') if r.status >= 400 and r.request.resource_type in ('script', 'document') else None)
-                pg.on('requestfailed', lambda req: errors.append(f'request failed ({req.failure}) loading {req.url}') if req.resource_type in ('script', 'document') else None)
-                pg.goto(f'http://127.0.0.1:{port}/{page}?{q}')
-                ready, e0 = False, len(errors)   # an error on an earlier page is reported at the end, not here
-                deadline = time.monotonic() + 300.0
-                while time.monotonic() < deadline and len(errors) == e0:
-                    try:
-                        pg.wait_for_function(f'{hk} && {hk}.ready', timeout=300)
-                        ready = True
+        pg, cur_key = None, None
+        try:
+            for job in jobs:
+                page, _, page_q = job['page_spec'].partition('?')
+                W, H = job['W'], job['H']
+                for shot, planned_shot in zip(job['shots'], job['planned']):
+                    _, query, _, _ = planned_shot
+                    q = '&'.join(t for t in ('capture', f'size={W}x{H}', f'ss={job["ss"]}' if job['ss'] != '1' else '',
+                                             f'safe={job["safe"]}' if job['safe'] else '', page_q, query) if t)
+                    pg, cur_key, page_failed = _ensure_page(b, port, page, q, job['hook'], W, H, pg, cur_key, logs, errors)
+                    if page_failed:
+                        failed = True
+                    if _execute_shot(pg, job, shot, planned_shot, upload_state, upload_url, ffmpeg_exe):
+                        failed = True
+                    if is_batch and (errors or failed):
                         break
-                    except Exception:
-                        pass
-                if len(errors) > e0 or not ready:
-                    print('the page failed while loading:' if len(errors) > e0 else f'the page never became ready (no window.{hook}.ready after 300 s):')
-                    for e in errors: print('  PAGE ERROR', e)
-                    for l in logs[:30]: print('  ', l[:300])
-                    raise SystemExit(1)
-                cur = q
-                s = pg.evaluate(f'{hk}.printStats ? {hk}.printStats(5) : null')
-                f = pg.evaluate(f'{hk}.frame || null')
-                fr = (f' | frame {f["w"]}x{f["h"]}, fovY {f["fovY"]:.1f}, mag {f.get("mag", 1):.2f}, print x{f.get("printScale", 1):.2f}' if f and 'fovY' in f else '')
-                print(f'[{q}] build {pg.evaluate(f"{hk}.buildMs")} ms, pieces {pg.evaluate(f"{hk}.pieces")}'
-                      + (f', {s["prints"]} prints {s["printMs"]} ms ({s["mpx"]} Mpx)' if s else '') + fr)
-                if s:
-                    for e in s['top']: print(f'    {e["ms"]:6d} ms  {e["prints"]:4d} x {e["each"]:6.1f} ms  {e["at"]}')
-                # the hero's cards, standing and through his stride (references/mechanisms.md section 12)
-                cl = pg.evaluate(f'{hk}.clips && {hk}.hasHero !== false ? {hk}.clips() : null')
-                if cl:
-                    print(f'  hero: {len(cl)} card pair(s) cut into each other')
-                    for c in cl[:12]: print(f'    {c["a"]} / {c["b"]}: {c["kind"]} by {c["depth"]} ({c["at"]})')
-                    failed = True
-                elif cl is not None:
-                    print('  hero: no card cuts into another, standing or walking')
-            if kind == 'video':
-                sec, fps, keys, start, way = js
-                n = max(1, round(sec * fps))
-                tmp_dir = tempfile.mkdtemp(prefix='papercraft_cap_')
-                h264_path = os.path.join(tmp_dir, 'raw.h264')
-                colour, wi, hero_end = None, 0, None
-                try:
-                    why = ('--png-frames' if a.png_frames else '--safe draws over the canvas' if a.safe else '--ss above 1' if a.ss != '1'
-                           else 'an odd frame size' if (W % 2 or H % 2) else 'ffmpeg is not on PATH' if not have_ffmpeg else None)
-                    if why is None:
-                        try:
-                            wc = capture_webcodecs(pg, hook, W, H, sec, fps, keys, start, way, h264_path, upload_state, upload_url)
-                            if wc.get('ok') and os.path.getsize(h264_path) > 0:
-                                colour = detect_colour(h264_path)
-                                if colour and colour[2] <= 10.0:
-                                    wi, hero_end = wc.get('wi', 0), wc.get('heroPos')
-                                    print(f'{name}: {n} frames through WebCodecs ({wc["mode"]}) in {wc["elapsed"]:.2f} s ({n / max(0.001, wc["elapsed"]):.0f} fps); '
-                                          f'the encoder wrote {"full" if colour[0] == "pc" else "limited"}-range {colour[1]} (patches off by {colour[2]:.1f})')
-                                else:
-                                    why, colour = 'the encoder\'s colours could not be verified' + (f' (patches off by {colour[2]:.0f} levels)' if colour else ''), None
-                            else:
-                                why = wc.get('reason', 'the encoder wrote nothing')
-                        except SystemExit:
-                            raise
-                        except Exception as e:
-                            why = 'the WebCodecs capture failed: ' + str(e).strip().splitlines()[0][:140]
-                    if why is not None and not a.png_frames:
-                        print(f'{name}: PNG frames instead of the WebCodecs stream ({why})')
-
-                    if not colour:
-                        fdir = os.path.join(out, name)
-                        os.makedirs(fdir, exist_ok=True)
-                        for old in os.listdir(fdir):
-                            if re.fullmatch(r'f_\d{5}\.png', old): os.remove(os.path.join(fdir, old))
-                        # restart and freeze the clock in ONE call (step(0) stops the page's live loop): left running
-                        # between two calls it advances the world by a few real-time frames before the first step
-                        pg.evaluate(f'() => {{ const P = {hk}; P.restart(); P.step(0); if ({start} > 0) P.step({start}); }}')
-                        for k in keys: pg.evaluate('(k) => dispatchEvent(new KeyboardEvent("keydown", { code: k, key: k }))', k)
-                        wi = 0
-                        for i in range(n):
-                            if way:
-                                while wi < len(way):
-                                    h = pg.evaluate(f'(() => {{ const h = {hk}.heroPos; return [h.x, h.z]; }})()')
-                                    dx, dz = way[wi][0] - h[0], way[wi][1] - h[1]
-                                    if dx * dx + dz * dz > 0.36: break
-                                    wi += 1
-                                pg.evaluate(f'() => {hk}.steer({dx}, {dz})' if wi < len(way) else f'() => {hk}.steer(null)')
-                            pg.evaluate(f'() => {hk}.step({1 / fps}, {fps})')
-                            pg.screenshot(path=os.path.join(fdir, f'f_{i:05d}.png'))
-                        for k in keys: pg.evaluate('(k) => dispatchEvent(new KeyboardEvent("keyup", { code: k, key: k }))', k)
-                        if way:
-                            pg.evaluate(f'() => {hk}.steer(null)')
-                            hero_end = pg.evaluate(f'(() => {{ const h = {hk}.heroPos; return [+h.x.toFixed(1), +h.z.toFixed(1)]; }})()')
-
-                    if way:
-                        print(f'{name}: waypoints reached {wi} of {len(way)}, hero at {hero_end}')
-                        if wi < len(way): failed = True
-                    if not have_ffmpeg:
-                        print(f'{name}: {n} frames at {fps:g} fps in {os.path.join(a.out, name)} (ffmpeg is not on PATH: no MP4)')
-                        continue
-
-                    # the stems: the hook's (the paper sounds the harness logged, the scene's score) or the files given
-                    paper_wav = prep_wav(a.paper_wav, os.path.join(tmp_dir, 'paper.wav'), start, sec) if a.paper_wav else None
-                    music_wav = prep_wav(a.music_wav, os.path.join(tmp_dir, 'music.wav'), start, sec) if a.music_wav else None
-                    if a.audio and (not paper_wav or not music_wav):
-                        au_res = pg.evaluate(f'async ([dur, from]) => {hk}.renderAudio ? await {hk}.renderAudio(dur, {{ from }}) : null', [n / fps, start])
-                        if au_res:
-                            for key, stem in (('paperWavB64', 'paper'), ('musicWavB64', 'music')):
-                                if (paper_wav if stem == 'paper' else music_wav) or not au_res.get(key): continue
-                                raw = os.path.join(tmp_dir, f'{stem}_hook.wav')
-                                with open(raw, 'wb') as wf:
-                                    wf.write(base64.b64decode(au_res[key]))
-                                done = prep_wav(raw, os.path.join(tmp_dir, f'{stem}.wav'), 0.0, sec)
-                                if stem == 'paper': paper_wav = done
-                                else: music_wav = done
-                            if not paper_wav and not music_wav:
-                                print('  audio: no paper sound was logged in this window and the scene has no music renderer: a silent video')
-                        else:
-                            print(f'  audio: window.{hook}.renderAudio is not available on this page (pass --paper-wav / --music-wav)')
-
-                    mp4_target = os.path.join(out, name + '.mp4')
-                    src = h264_path if colour else os.path.join(out, name)
-                    written = encode_mp4(src, colour, fps, n, mp4_target, paper_wav=paper_wav, music_wav=music_wav,
-                                         paper_ratio=a.paper_ratio, lufs=a.lufs, paper_gain=a.paper_gain, loop=a.loop)
-                    if not written:
-                        failed = True
-                        continue
-                    pr = probe_mp4(written)
-                    if not (pr and pr['video']):
-                        print(f'{name}: -> {written}  (ffprobe could not read it back)')
-                        failed = True
-                        continue
-                    v, au = pr['video'], pr['audio']
-                    au_str = f' + {au["codec_name"]} {au["sample_rate"]} Hz {au["channels"]} ch' if au else ' (silent)'
-                    print(f'{name}: -> {written}  [{v["codec_name"]} {v["width"]}x{v["height"]} {v["pix_fmt"]} {pr["duration"]:.2f} s{au_str}, {pr["size"] / 1048576:.2f} MB]')
-                    got = int(v.get('nb_frames') or 0)
-                    if got != n:
-                        print(f'  ERROR: the MP4 holds {got} frames, {n} were captured')
-                        failed = True
-                    if (paper_wav or music_wav) and not au:
-                        print('  ERROR: the stems did not make it into the MP4')
-                        failed = True
-                    if a.verify_frames > 0:
-                        vpaths = extract_verify_frames(written, os.path.join(out, f'{name}_verify'), a.verify_frames, pr['duration'])
-                        print(f'  verify frames ({len(vpaths)}): ' + ', '.join(os.path.basename(vp) for vp in vpaths))
-                finally:
-                    shutil.rmtree(tmp_dir, ignore_errors=True)
-                continue
-            if kind == 'walk':
-                r = pg.evaluate(f'(pts) => {{ const P = {hk}; P.restart(); P.step(3.2); const r = P.walkPath(pts); P.step(1 / 60); return r; }}', js)
-                r.pop('heights', None); print(f'{name}: walk {json.dumps(r)}')
-                if r.get('reached', 0) < r.get('of', 0): failed = True
-            elif kind == 'hold':
-                keys, sec = js
-                pg.evaluate(f'() => {{ const P = {hk}; P.restart(); P.step(3.2); }}')
-                for k in keys: pg.evaluate('(k) => dispatchEvent(new KeyboardEvent("keydown", { code: k, key: k }))', k)
-                pg.evaluate(f'() => {hk}.step({sec})')
-                for k in keys: pg.evaluate('(k) => dispatchEvent(new KeyboardEvent("keyup", { code: k, key: k }))', k)
-                pos = pg.evaluate(f'(() => {{ const h = {hk}.heroPos; return [+h.x.toFixed(2), +h.y.toFixed(2), +h.z.toFixed(2)]; }})()')
-                print(f'{name}: hero at {pos}')
-            else:
-                r = pg.evaluate(f'(() => {{ const P = {hk}; with (P) {{ {js} }} }})()')
-                if kind == 'at': print(f'{name}: hero at ({shot.split("=")[1]}), y {r}' + ('  (outside the walk field: blocked there)' if r is None else ''))
-            cards = pg.evaluate(f'{hk}.cards ? {hk}.cards() : null')
-            pg.screenshot(path=os.path.join(out, f'{name}.png'))
-            print(f'  -> {os.path.join(a.out, name + ".png")}' + (f'  ({cards} standing cards in frame)' if cards is not None else ''))
-        b.close()
+                if is_batch and (errors or failed):
+                    break
+        finally:
+            b.close()
     noise = re.compile(r'X4000|willReadFrequently|favicon')
     shown = [l for l in logs if not noise.search(l)]
     for e in errors: print('PAGE ERROR', e)

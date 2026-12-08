@@ -5,12 +5,14 @@ Fails fast on missing files, WebCodecs/frame count mismatches, or ffmpeg errors 
 """
 import argparse
 import concurrent.futures
+import functools
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -18,8 +20,47 @@ CAPTURE_PY = os.path.join(REPO_ROOT, "skills", "papercraft", "scripts", "capture
 MEASURE_PY = os.path.join(REPO_ROOT, "skills", "papercraft", "scripts", "measure.py")
 BUILD_THUMBNAIL_PY = os.path.join(REPO_ROOT, "studio", "scripts", "build_thumbnail.py")
 VALID_MUSIC_SOURCES = ("auto", "gemini", "procedural")
+VALID_ENCODERS = ("auto", "nvenc", "libx264")
+VALID_GPUS = ("auto", "high", "low")
 MIN_MUSIC_BED_BYTES = 10_000
 _PRINT_LOCK = threading.Lock()
+
+
+@functools.lru_cache(maxsize=8)
+def detect_nvenc(ffmpeg_exe: str) -> bool:
+    """Probe whether ``ffmpeg_exe`` supports hardware ``h264_nvenc`` encoding (cached)."""
+    if not ffmpeg_exe:
+        return False
+    cmd = [
+        ffmpeg_exe, "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", "color=c=black:s=256x144:d=0.05",
+        "-frames:v", "1", "-c:v", "h264_nvenc", "-f", "null", "-",
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0
+
+
+def resolve_video_encoder(ffmpeg_exe: str, encoder: str = "auto") -> str:
+    """Resolve effective ffmpeg video encoder (``h264_nvenc`` or ``libx264``); fail-fast if ``nvenc`` unavailable."""
+    if encoder not in VALID_ENCODERS:
+        raise ValueError(
+            f"[assemble_episode.resolve_video_encoder] Invalid encoder {encoder!r}; "
+            f"expected one of {VALID_ENCODERS}"
+        )
+    if encoder == "libx264":
+        return "libx264"
+    nvenc_ok = detect_nvenc(ffmpeg_exe)
+    if encoder == "nvenc":
+        if not nvenc_ok:
+            raise RuntimeError(
+                f"[assemble_episode.resolve_video_encoder] Requested encoder 'nvenc' is unavailable: "
+                f"h264_nvenc probe failed for {ffmpeg_exe!r}"
+            )
+        return "h264_nvenc"
+    return "h264_nvenc" if nvenc_ok else "libx264"
 
 
 def _positive_int(value: str) -> int:
@@ -81,7 +122,17 @@ def _rel_to_repo(path: str) -> str:
         return os.path.abspath(path).replace("\\", "/")
 
 
-def capture_stills(ep_dir: str, rel_ep: str, timing: dict, workers: int = 2) -> None:
+def capture_stills(
+    ep_dir: str,
+    rel_ep: str,
+    timing: dict,
+    workers: int = 2,
+    gpu: str = "auto",
+) -> None:
+    if gpu not in VALID_GPUS:
+        raise ValueError(
+            f"[assemble_episode.capture_stills] Invalid gpu {gpu!r}; expected one of {VALID_GPUS}"
+        )
     frames_dir = os.path.join(ep_dir, "frames")
     out_dir = os.path.join(ep_dir, "output")
     os.makedirs(frames_dir, exist_ok=True)
@@ -89,18 +140,63 @@ def capture_stills(ep_dir: str, rel_ep: str, timing: dict, workers: int = 2) -> 
     rel_frames = _rel_to_repo(frames_dir)
     max_workers = max(1, int(workers))
 
-    def _capture_chapter_still(ch: dict) -> None:
+    jobs: list[dict] = []
+    for ch in timing["chapters"]:
         cid = ch["id"]
         t_mid = round(ch["duration_s"] * 0.55, 1)
-        page_arg = f"{rel_ep}/index.html?chapter={cid}"
-        run_checked(
-            [
+        jobs.append({
+            "page": f"{rel_ep}/index.html?chapter={cid}",
+            "shots": [f"{cid}_still:time={t_mid},24"],
+            "out": rel_frames,
+            "size": "1600x900",
+        })
+    jobs.append({
+        "page": f"{rel_ep}/index.html?chapter=thumb",
+        "shots": ["thumbnail:time=1.8,24"],
+        "out": rel_frames,
+        "size": "1080p",
+    })
+    for sh in timing.get("shorts", []):
+        sid = sh["id"]
+        t_mid = round(sh["duration_s"] * 0.50, 1)
+        jobs.append({
+            "page": f"{rel_ep}/index.html?chapter={sid}",
+            "shots": [f"{sid}_safe:time={t_mid},24"],
+            "out": rel_frames,
+            "size": "reel",
+            "safe": "all",
+        })
+
+    n_batches = min(max_workers, len(jobs))
+    batches = [jobs[i::n_batches] for i in range(n_batches)]
+    with tempfile.TemporaryDirectory(prefix="pc_stills_batch_") as tmpdir:
+        def _run_batch(batch_idx: int, batch_jobs: list[dict]) -> None:
+            batch_json = os.path.join(tmpdir, f"stills_batch_{batch_idx}.json")
+            with open(batch_json, "w", encoding="utf-8") as fh:
+                json.dump(batch_jobs, fh, indent=2)
+            cmd = [
                 sys.executable, CAPTURE_PY, REPO_ROOT,
-                f"{cid}_still:time={t_mid},24",
-                "--page", page_arg, "--out", rel_frames, "--size", "1600x900",
-            ],
-            f"Capture still {cid} @ t={t_mid}s",
-        )
+                "--batch-json", batch_json,
+            ]
+            if gpu != "auto":
+                cmd.extend(["--gpu", gpu])
+            run_checked(
+                cmd,
+                f"Capture stills batch {batch_idx + 1}/{n_batches} ({len(batch_jobs)} job(s))",
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=n_batches) as pool:
+            batch_futures = [pool.submit(_run_batch, idx, batch) for idx, batch in enumerate(batches)]
+            try:
+                for fut in concurrent.futures.as_completed(batch_futures):
+                    fut.result()
+            except BaseException:
+                for pending in batch_futures:
+                    pending.cancel()
+                raise
+
+    def _measure_chapter_still(ch: dict) -> None:
+        cid = ch["id"]
         still_path = os.path.join(frames_dir, f"{cid}_still.png")
         mood = ch.get("mood", "day")
         profile = "night" if mood == "night" else ("dusk" if mood == "rainDusk" else "storybook")
@@ -109,16 +205,7 @@ def capture_stills(ep_dir: str, rel_ep: str, timing: dict, workers: int = 2) -> 
             f"Measure look metrics ({profile}) for {cid}_still.png",
         )
 
-    def _capture_thumbnail() -> None:
-        run_checked(
-            [
-                sys.executable, CAPTURE_PY, REPO_ROOT,
-                "thumbnail:time=1.8,24",
-                "--page", f"{rel_ep}/index.html?chapter=thumb",
-                "--out", rel_frames, "--size", "1080p",
-            ],
-            "Capture 1920x1080 thumbnail",
-        )
+    def _postprocess_thumbnail() -> None:
         raw_frame = os.path.join(frames_dir, "thumbnail.png")
         shutil.copy2(raw_frame, os.path.join(out_dir, "thumbnail-raw.png"))
         pkg_path = os.path.join(ep_dir, "youtube-package.md")
@@ -142,27 +229,18 @@ def capture_stills(ep_dir: str, rel_ep: str, timing: dict, workers: int = 2) -> 
                     flush=True,
                 )
 
-    def _capture_short_safe(sh: dict) -> None:
-        sid = sh["id"]
-        t_mid = round(sh["duration_s"] * 0.50, 1)
-        run_checked(
-            [
-                sys.executable, CAPTURE_PY, REPO_ROOT,
-                f"{sid}_safe:time={t_mid},24",
-                "--page", f"{rel_ep}/index.html?chapter={sid}",
-                "--out", rel_frames, "--size", "reel", "--safe", "all",
-            ],
-            f"Capture 9:16 safe-zone still for {sid}",
-        )
-
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = [
-            *(pool.submit(_capture_chapter_still, ch) for ch in timing["chapters"]),
-            pool.submit(_capture_thumbnail),
-            *(pool.submit(_capture_short_safe, sh) for sh in timing.get("shorts", [])),
+        post_futures = [
+            *(pool.submit(_measure_chapter_still, ch) for ch in timing["chapters"]),
+            pool.submit(_postprocess_thumbnail),
         ]
-        for fut in concurrent.futures.as_completed(futures):
-            fut.result()
+        try:
+            for fut in concurrent.futures.as_completed(post_futures):
+                fut.result()
+        except BaseException:
+            for pending in post_futures:
+                pending.cancel()
+            raise
 
 
 def mix_voice_layer(ffmpeg_exe: str, bed_mp4: str, voice_wav: str, out_mp4: str) -> float:
@@ -288,7 +366,17 @@ def render_clip(
     voice_rel: str,
     skip_existing: bool,
     music_source: str = "auto",
+    encoder: str = "auto",
+    gpu: str = "auto",
 ) -> str:
+    if encoder not in VALID_ENCODERS:
+        raise ValueError(
+            f"[assemble_episode.render_clip] Invalid encoder {encoder!r}; expected one of {VALID_ENCODERS}"
+        )
+    if gpu not in VALID_GPUS:
+        raise ValueError(
+            f"[assemble_episode.render_clip] Invalid gpu {gpu!r}; expected one of {VALID_GPUS}"
+        )
     music_wav = resolve_clip_music_wav(ep_dir, clip_id, music_source)
     frames_dir = os.path.join(ep_dir, "frames")
     rel_frames = _rel_to_repo(frames_dir)
@@ -316,6 +404,10 @@ def render_clip(
             "--size", size_flag,
             "--audio", "--paper-ratio", "18", "--lufs", "-16", "--verify-frames", "3",
         ]
+        if encoder != "auto":
+            capture_cmd.extend(["--encoder", encoder])
+        if gpu != "auto":
+            capture_cmd.extend(["--gpu", gpu])
         if music_wav:
             try:
                 music_rel = os.path.relpath(music_wav, ep_dir).replace("\\", "/")
@@ -349,10 +441,25 @@ def render_clip(
     return voiced_mp4
 
 
-def concat_master_xfade(ffmpeg_exe: str, voiced_paths: list[str], out_master: str, xfade_s: float) -> None:
+def concat_master_xfade(
+    ffmpeg_exe: str,
+    voiced_paths: list[str],
+    out_master: str,
+    xfade_s: float,
+    encoder: str = "auto",
+) -> None:
+    if encoder not in VALID_ENCODERS:
+        raise ValueError(
+            f"[assemble_episode.concat_master_xfade] Invalid encoder {encoder!r}; "
+            f"expected one of {VALID_ENCODERS}"
+        )
     if len(voiced_paths) < 2:
         shutil.copy2(voiced_paths[0], out_master)
         return
+
+    selected_encoder = resolve_video_encoder(ffmpeg_exe, encoder)
+    with _PRINT_LOCK:
+        print(f"[assemble_episode] Master xfade video encoder: {selected_encoder} (requested={encoder})", flush=True)
 
     durations = []
     for p in voiced_paths:
@@ -382,18 +489,33 @@ def concat_master_xfade(ffmpeg_exe: str, voiced_paths: list[str], out_master: st
         cur_len = offset + durations[i]
     filters.append("[vxf]format=yuv420p[vout]")
 
+    if selected_encoder == "h264_nvenc":
+        video_flags = [
+            "-c:v", "h264_nvenc", "-pix_fmt", "yuv420p", "-profile:v", "high",
+            "-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-spatial-aq", "1",
+            "-g", "12", "-bf", "2",
+        ]
+    else:
+        video_flags = [
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high",
+            "-preset", "medium", "-crf", "18",
+            "-g", "12", "-bf", "2",
+        ]
+
     tmp_out = out_master + ".tmp.mp4"
     cmd += [
         "-filter_complex", ";".join(filters),
         "-map", "[vout]", "-map", "[aout]",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high", "-preset", "medium", "-crf", "18",
-        "-g", "12", "-bf", "2",
+        *video_flags,
         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
         "-movflags", "+faststart",
         tmp_out,
     ]
-    run_checked(cmd, f"Concatenate {len(voiced_paths)} chapters with {xfade_s}s xfade -> {os.path.basename(out_master)}")
+    run_checked(
+        cmd,
+        f"Concatenate {len(voiced_paths)} chapters with {xfade_s}s xfade ({selected_encoder}) -> {os.path.basename(out_master)}",
+    )
     os.replace(tmp_out, out_master)
 
 
@@ -401,14 +523,30 @@ def extract_final_verify(ffmpeg_exe: str, mp4_path: str, out_dir: str, count: in
     pr = probe_media(mp4_path)
     dur = pr["duration"]
     os.makedirs(out_dir, exist_ok=True)
-    paths = []
-    for i in range(count):
+    if count <= 0:
+        return []
+    slots: list[str | None] = [None] * count
+
+    def _extract_one(i: int) -> tuple[int, str]:
         t = dur * (0.06 + 0.88 * i / max(1, count - 1))
         p = os.path.join(out_dir, f"v_{i + 1:02d}_{t:.1f}s.png")
-        run_checked([ffmpeg_exe, "-y", "-loglevel", "error", "-ss", f"{t:.3f}", "-i", mp4_path, "-frames:v", "1", p],
-                    f"Extract verify frame {i + 1}/{count}")
-        paths.append(p)
-    return paths
+        run_checked(
+            [ffmpeg_exe, "-y", "-loglevel", "error", "-ss", f"{t:.3f}", "-i", mp4_path, "-frames:v", "1", p],
+            f"Extract verify frame {i + 1}/{count}",
+        )
+        return i, p
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, max(1, count))) as pool:
+        futures = [pool.submit(_extract_one, i) for i in range(count)]
+        try:
+            for fut in concurrent.futures.as_completed(futures):
+                idx, path = fut.result()
+                slots[idx] = path
+        except BaseException:
+            for pending in futures:
+                pending.cancel()
+            raise
+    return [p for p in slots if p is not None]
 
 
 def main():
@@ -424,6 +562,18 @@ def main():
         choices=VALID_MUSIC_SOURCES,
         default="auto",
         help="Background music source: auto (use music/music_manifest.json if present), gemini (require Gemini beds), or procedural (score.js)",
+    )
+    ap.add_argument(
+        "--encoder",
+        choices=VALID_ENCODERS,
+        default="auto",
+        help="Video encoder for capture & master xfade: auto (prefer h264_nvenc), nvenc (require h264_nvenc), or libx264",
+    )
+    ap.add_argument(
+        "--gpu",
+        choices=VALID_GPUS,
+        default="auto",
+        help="GPU preference passed to capture.py: auto (prefer dGPU), high (dGPU), or low (iGPU)",
     )
     args = ap.parse_args()
 
@@ -441,7 +591,10 @@ def main():
         timing = json.load(fh)
 
     if args.stills_only:
-        capture_stills(ep_dir, rel_ep, timing, workers=args.workers)
+        if args.gpu == "auto":
+            capture_stills(ep_dir, rel_ep, timing, workers=args.workers)
+        else:
+            capture_stills(ep_dir, rel_ep, timing, workers=args.workers, gpu=args.gpu)
         print("Stills & QA measurements complete.")
         return
 
@@ -450,12 +603,14 @@ def main():
     if not chapters:
         raise RuntimeError("[assemble_episode] No matching chapters selected")
 
+    extra_render_args = () if (args.encoder == "auto" and args.gpu == "auto") else (args.encoder, args.gpu)
     voiced_slots: list[str | None] = [None] * len(chapters)
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
         future_to_idx = {
             pool.submit(
                 render_clip,
                 ffmpeg_exe, rel_ep, ep_dir, ch["id"], ch["duration_s"], "1080p", ch["wav"], args.skip_existing, args.music_source,
+                *extra_render_args,
             ): idx
             for idx, ch in enumerate(chapters)
         }
@@ -468,7 +623,11 @@ def main():
     ep_slug = (timing.get("episode") or "").strip() or os.path.basename(ep_dir)
     if len(voiced_paths) == len(timing["chapters"]):
         master_mp4 = os.path.join(out_dir, f"{ep_slug}-1080p.mp4")
-        concat_master_xfade(ffmpeg_exe, voiced_paths, master_mp4, float(timing.get("crossfade_s", 0.6)))
+        xfade_s = float(timing.get("crossfade_s", 0.6))
+        if args.encoder == "auto":
+            concat_master_xfade(ffmpeg_exe, voiced_paths, master_mp4, xfade_s)
+        else:
+            concat_master_xfade(ffmpeg_exe, voiced_paths, master_mp4, xfade_s, encoder=args.encoder)
         pr = probe_media(master_mp4)
         lufs, peak = measure_ebur128(ffmpeg_exe, master_mp4)
         print(f"\n=== MASTER COMPLETE: {master_mp4} ===")
@@ -492,6 +651,7 @@ def main():
             sid = sh["id"]
             vp = render_clip(
                 ffmpeg_exe, rel_ep, ep_dir, sid, sh["duration_s"], "reel", sh["wav"], args.skip_existing, args.music_source,
+                *extra_render_args,
             )
             short_filename = (
                 sh.get("output_filename")

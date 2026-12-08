@@ -104,6 +104,7 @@ Render WebCodecs GPU 24fps song song mặc định **2 luồng (`--workers 2`)**
 python studio/scripts/assemble_episode.py --episode-dir studio/episodes/s1e01-roman-aqueduct --workers 2 --shorts
 ```
 
+- *Tăng tốc phần cứng mặc định (`dGPU + NVENC`):* `capture.py` và `assemble_episode.py` tự động ưu tiên GPU rời (`--gpu auto` → `high`) và mã hóa phần cứng `h264_nvenc` (`--encoder auto`) cho cả capture lẫn ghép master xfade. Dùng `--encoder nvenc|libx264|auto` hoặc `--gpu high|low|auto` để ép/debug khi cần.
 - *Nếu VRAM GPU thấp hoặc một chương lỗi dở:* chạy lại an toàn với `--workers 1 --skip-existing` (hoặc lọc `--chapters ch03`).
 - Soạn `studio/episodes/<ep-id>/youtube-package.md` đúng chuẩn parser của `tools/upload_youtube.py` (3 Title `< 65` ký tự, Description có Chapters chuẩn xác từ `timing.json`, Tags `< 500` ký tự, Thumbnail guide, 2 Shorts có `Related Video` trỏ về Title #1 của video chính, `Not Made for Kids`).
 

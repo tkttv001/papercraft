@@ -965,18 +965,18 @@ export function createHarness({ bounds = { x0: -64, x1: 64, z0: -62, z1: 38 }, g
       get time() { return time; },
       get flapEvents() { return flapEvents; },
       /** Offline audio render for capture.py --audio: synthesises recorded paper flaps + optional H.setMusicRenderer() score into base64 16-bit WAVs. */
-      async renderAudio(durationSec, { sampleRate = 48000, spacing = 0.55, spacingJitter = 0.2, falloff = 9, groupWindow = 0.5, flap = null, from = 0 } = {}) {
+      async renderAudio(durationSec, { sampleRate = 48000, spacing = 0.55, spacingJitter = 0.2, falloff = 9, groupWindow = 0.5, flap = null, from = 0, needPaper = true, needMusic = true } = {}) {
         const dur = Math.max(0.25, durationSec || time || 4);
         const startOff = Math.max(0, from || 0);
         const evs = startOff > 0
           ? flapEvents.filter((e) => e.t >= startOff && e.t < startOff + dur).map((e) => ({ ...e, t: e.t - startOff }))
           : flapEvents;
         let paperWavB64 = null, musicWavB64 = null;
-        if (evs.length) {
+        if (needPaper && evs.length) {
           const pBuf = await renderOffline(evs, dur, { sampleRate, spacing, spacingJitter, falloff, groupWindow, flap: flap || flapVoicing || FLAP });
           paperWavB64 = bytesToBase64(encodeWav16(pBuf));
         }
-        if (H.musicRenderer) {
+        if (needMusic && H.musicRenderer) {
           const mBuf = await H.musicRenderer(dur, sampleRate, startOff);
           if (mBuf) musicWavB64 = bytesToBase64(encodeWav16(mBuf));
         }

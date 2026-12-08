@@ -5,6 +5,7 @@ Uses edge_tts with strict Retry-First error handling (never silent fallback) and
 """
 import argparse
 import asyncio
+import concurrent.futures
 import json
 import os
 import shutil
@@ -145,10 +146,24 @@ async def build_all(script_path: str, out_narration_dir: str, out_srt_path: str 
         await asyncio.gather(*tasks)
 
         pcm_map = {}
-        for owner_id, beat in items:
-            bid = beat["id"]
+
+        def _decode_one(owner_id: str, bid: str) -> tuple[tuple[str, str], np.ndarray]:
             wav_tmp = os.path.join(tmpdir, f"{owner_id}_{bid}.wav")
-            pcm_map[(owner_id, bid)] = decode_mp3_to_pcm_array(ffmpeg_exe, mp3_map[(owner_id, bid)], wav_tmp, bid)
+            arr = decode_mp3_to_pcm_array(ffmpeg_exe, mp3_map[(owner_id, bid)], wav_tmp, bid)
+            return (owner_id, bid), arr
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(items)))) as pool:
+            futures = [pool.submit(_decode_one, owner_id, beat["id"]) for owner_id, beat in items]
+            try:
+                for fut in concurrent.futures.as_completed(futures):
+                    fut.result()
+            except BaseException:
+                for pending in futures:
+                    pending.cancel()
+                raise
+            for fut in futures:
+                key, arr = fut.result()
+                pcm_map[key] = arr
 
     def assemble_track(track_spec: dict) -> dict:
         tid = track_spec["id"]
