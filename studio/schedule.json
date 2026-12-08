@@ -334,11 +334,26 @@
         "ny_local": "2026-12-31T11:30:00-05:00",
         "utc": "2026-12-31T16:30:00Z"
       },
-      "status": "planned",
+      "status": "scheduled",
       "uploads": {
-        "main": null,
-        "short01": null,
-        "short02": null
+        "main": {
+          "video_id": "NfGaFDBNSIM",
+          "video_url": "https://youtu.be/NfGaFDBNSIM",
+          "scheduled_at": "2026-12-29T23:00:00+07:00",
+          "uploaded_at": "2026-12-08T05:33:35Z"
+        },
+        "short01": {
+          "video_id": "xsXC9dQApqE",
+          "video_url": "https://youtube.com/shorts/xsXC9dQApqE",
+          "scheduled_at": "2026-12-30T23:30:00+07:00",
+          "uploaded_at": "2026-12-08T05:34:08Z"
+        },
+        "short02": {
+          "video_id": "hmyx3vckR1o",
+          "video_url": "https://youtube.com/shorts/hmyx3vckR1o",
+          "scheduled_at": "2026-12-31T23:30:00+07:00",
+          "uploaded_at": "2026-12-08T05:34:41Z"
+        }
       }
     },
     {
