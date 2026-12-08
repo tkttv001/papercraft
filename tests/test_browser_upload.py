@@ -975,8 +975,18 @@ class TestChannelGuardBilingualScheduleAndPlaylist(unittest.TestCase):
         ok_existing = _PlaylistPage("selected")
         self.assertIsNone(upload_youtube._select_or_create_playlist(ok_existing, "Series 1: Hydraulic Wonders"))
 
+        no_dup_create = _PlaylistPage("not_found")
+        dup_warn = upload_youtube._select_or_create_playlist(no_dup_create, "Series 1: Hydraulic Wonders")
+        self.assertIsNotNone(dup_warn)
+        self.assertIn("allow_create_playlist=False", dup_warn)
+        self.assertFalse(no_dup_create.playlist_created)
+
         ok_create = _PlaylistPage("not_found")
-        self.assertIsNone(upload_youtube._select_or_create_playlist(ok_create, "Series 1: Hydraulic Wonders"))
+        self.assertIsNone(
+            upload_youtube._select_or_create_playlist(
+                ok_create, "Series 1: Hydraulic Wonders", allow_create_playlist=True
+            )
+        )
         self.assertTrue(ok_create.playlist_created)
 
         no_ui = _FakePage("https://studio.youtube.com/channel/UCzLFJDQ5Dj5JI7cGbm5NWwQ")
@@ -1405,6 +1415,134 @@ class TestChannelGuardBilingualScheduleAndPlaylist(unittest.TestCase):
                 self.assertEqual(result["warnings"], expected_warnings)
                 edit_fb.assert_called_once()
                 tr_fb.assert_called_once()
+
+    def test_upload_thumbnail_size_limit_readback_phone_and_edit_update(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vid = root / "ep.mp4"
+            vid.write_bytes(b"mp4bytes")
+            too_big = root / "huge.png"
+            too_big.write_bytes(b"\x89PNG" + (b"0" * (upload_youtube.MAX_THUMBNAIL_BYTES + 16)))
+
+            bad_job = upload_youtube.UploadJob(
+                video_path=vid,
+                title="Too Big Thumb",
+                thumbnail_path=too_big,
+            )
+            with self.assertRaises(upload_youtube.NonRetryableUploadError):
+                upload_youtube.validate_upload_job(bad_job)
+
+            ok_thumb = root / "thumb.jpg"
+            ok_thumb.write_bytes(b"\xff\xd8\xff\xe0" + (b"1" * 1024))
+            self.assertFalse(bad_job.allow_create_playlist)
+
+            class _ThumbPage(_FakePage):
+                def __init__(self, state_seq: list[dict], *, ytcfg_cid: str | None = None) -> None:
+                    super().__init__(
+                        f"https://studio.youtube.com/channel/{upload_youtube.DEFAULT_TARGET_CHANNEL_ID}",
+                    )
+                    self._seq = list(state_seq)
+                    self._idx = 0
+                    self._ytcfg_cid = ytcfg_cid or upload_youtube.DEFAULT_TARGET_CHANNEL_ID
+                    self.set_files_calls: list[str] = []
+                    self.save_clicks = 0
+                    self._save_disabled = True
+                    self.reloaded = False
+
+                def goto(self, url: str, **_kwargs) -> None:
+                    self.navigated_urls.append(url)
+                    self.url = url
+
+                def reload(self, **_kwargs) -> None:
+                    self.reloaded = True
+
+                def locator(self, selector: str):
+                    page_ref = self
+                    if "input" in selector and "file" in selector:
+                        class _FileLoc(_FakeLocator):
+                            def set_input_files(self, path: str, **_kwargs) -> None:
+                                page_ref.set_files_calls.append(path)
+                                page_ref._save_disabled = False
+                        return _FileLoc(visible=True, count_val=1)
+                    if selector == "ytcp-button#save" or "save|lưu" in selector.lower():
+                        class _SaveLoc(_FakeLocator):
+                            def get_attribute(self, name: str) -> str | None:
+                                return "true" if (name == "aria-disabled" and page_ref._save_disabled) else "false"
+
+                            def click(self, **_kwargs) -> None:
+                                page_ref.save_clicks += 1
+                                page_ref._save_disabled = True
+                        return _SaveLoc(visible=True, count_val=1)
+                    if "ytcp-video-thumbnail-uploader" in selector or "ytcp-thumbnail-uploader" in selector:
+                        return _FakeLocator(visible=True, count_val=1)
+                    return super().locator(selector)
+
+                def evaluate(self, script: str, *args):
+                    if "#entity-name" in script:
+                        return {"name": "Video Title", "ytcfgId": self._ytcfg_cid}
+                    if "naturalWidth" in script:
+                        cur = self._seq[min(self._idx, len(self._seq) - 1)]
+                        self._idx += 1
+                        return cur
+                    return super().evaluate(script, *args)
+
+            # Rejection toast raises NonRetryableUploadError
+            rejected_pg = _ThumbPage([{"status": "rejected", "error": "File is bigger than 2MB"}])
+            with self.assertRaises(upload_youtube.NonRetryableUploadError):
+                upload_youtube._upload_thumbnail(rejected_pg, ok_thumb, debug_dir=root / "dbg")
+
+            # Phone verification prompt raises NonRetryableUploadError
+            phone_pg = _ThumbPage([{"status": "phone_verification"}])
+            with self.assertRaises(upload_youtube.NonRetryableUploadError):
+                upload_youtube._upload_thumbnail(phone_pg, ok_thumb, debug_dir=root / "dbg")
+
+            # Readback failure (naturalWidth 0) raises RuntimeError
+            with mock.patch.object(upload_youtube.time, "monotonic", side_effect=[0.0, 0.0, 20.0]):
+                pending_pg = _ThumbPage([{"status": "pending", "naturalWidth": 0, "naturalHeight": 0}])
+                with self.assertRaises(RuntimeError):
+                    upload_youtube._upload_thumbnail(pending_pg, ok_thumb, debug_dir=root / "dbg")
+
+            # Happy path on /edit + Channel Guard enforcement
+            ok_job = upload_youtube.UploadJob(video_path=vid, title="Update", thumbnail_path=ok_thumb)
+            edit_ok = _ThumbPage([
+                {"status": "pending", "naturalWidth": 0, "naturalHeight": 0},
+                {"status": "ok", "naturalWidth": 1280, "naturalHeight": 720, "src": "blob:thumb"},
+                {"status": "ok", "naturalWidth": 320, "naturalHeight": 180, "src": "https://i9.ytimg.com/vi/AXRdAAckoR8/mqdefault.jpg?v=999"},
+            ])
+            res = upload_youtube._upload_thumbnail_on_edit(
+                edit_ok, "AXRdAAckoR8", ok_thumb, job=ok_job, debug_dir=root / "dbg"
+            )
+            self.assertEqual(res["status"], "thumbnail_updated")
+            self.assertEqual(res["natural_width"], 320)
+            self.assertEqual(edit_ok.save_clicks, 1)
+            self.assertTrue(edit_ok.reloaded)
+
+            bad_guard = _ThumbPage([], ytcfg_cid="UCwkuMguQsV0_FhpDhSBhiIw")
+            with self.assertRaises(upload_youtube.ChannelGuardError):
+                upload_youtube._upload_thumbnail_on_edit(
+                    bad_guard, "AXRdAAckoR8", ok_thumb, job=ok_job, debug_dir=root / "dbg"
+                )
+            self.assertEqual(bad_guard.save_clicks, 0)
+
+            # CLI flags --update-thumbnail, --playlist-id, --allow-create-playlist
+            args = upload_youtube.build_arg_parser().parse_args([
+                "--video", str(vid),
+                "--title", "Cli Flag Check",
+                "--playlist", "Series 1: Hydraulic Wonders",
+                "--playlist-id", "PL_TEST_123",
+                "--allow-create-playlist",
+            ])
+            built = upload_youtube.build_job_from_args(args)
+            self.assertEqual(built.playlist_id, "PL_TEST_123")
+            self.assertTrue(built.allow_create_playlist)
+
+            upd_args = upload_youtube.build_arg_parser().parse_args([
+                "--update-thumbnail", "AXRdAAckoR8",
+                "--thumbnail", str(ok_thumb),
+                "--dry-run",
+                "--json",
+            ])
+            self.assertEqual(upd_args.update_thumbnail, "AXRdAAckoR8")
 
 
 if __name__ == "__main__":

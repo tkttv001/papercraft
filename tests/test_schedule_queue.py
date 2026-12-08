@@ -245,6 +245,11 @@ class TestScheduleValidationAndStatus(unittest.TestCase):
         with self.assertRaises(rsq.ScheduleValidationError):
             rsq.validate_schedule(bad_chain)
 
+        bad_shorts_pl = copy.deepcopy(_build_valid_schedule(include_dst_week=False))
+        bad_shorts_pl["channel"]["shorts_playlist_name"] = "Series 1: Hydraulic Wonders"
+        with self.assertRaises(rsq.ScheduleValidationError):
+            rsq.validate_schedule(bad_shorts_pl)
+
     def test_cli_validate_and_status(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -342,20 +347,41 @@ class TestScheduleEpisodeExecution(unittest.TestCase):
 
             self.assertTrue(res["dry_run"])
             self.assertEqual([c[c.index("--asset") + 1] for c in recorded_cmds], ["main", "short01", "short02"])
-            # Main has --playlist, --target-channel-id, --dry-run, no --related-video
-            self.assertIn("--playlist", recorded_cmds[0])
+            # Main has Series playlist, Shorts route to Folded Systems — Shorts, and --playlist-id when present
+            self.assertEqual(res["shorts_playlist"], "Folded Systems — Shorts")
             self.assertEqual(recorded_cmds[0][recorded_cmds[0].index("--playlist") + 1], "Series 1: Hydraulic Wonders")
             self.assertEqual(recorded_cmds[0][recorded_cmds[0].index("--target-channel-id") + 1], upload_youtube.DEFAULT_TARGET_CHANNEL_ID)
             self.assertNotIn("--related-video", recorded_cmds[0])
-            # Shorts pass --related-video with main title
             for short_cmd in recorded_cmds[1:]:
+                self.assertEqual(short_cmd[short_cmd.index("--playlist") + 1], "Folded Systems — Shorts")
                 self.assertIn("--related-video", short_cmd)
                 self.assertEqual(
                     short_cmd[short_cmd.index("--related-video") + 1],
                     "How Roman Aqueducts Moved Millions of Liters Without a Single Pump",
                 )
-            # schedule.json untouched
             self.assertEqual(sched_path.read_text(encoding="utf-8"), sched_text)
+
+            # With canonical playlist_id configured, --playlist-id is passed through too
+            sched2 = json.loads(sched_text)
+            sched2["channel"]["shorts_playlist_name"] = "Folded Systems — Shorts"
+            sched2["channel"]["shorts_playlist_id"] = "PL_SHORTS_CANON"
+            sched2["series"][0]["playlist_id"] = "PL_S1_CANON"
+            sched_text2 = json.dumps(sched2, indent=2)
+            sched_path.write_text(sched_text2, encoding="utf-8")
+            recorded_cmds.clear()
+
+            with mock.patch.object(rsq.subprocess, "run", side_effect=_fake_subproc):
+                rsq.schedule_episode(
+                    ep_id="s1e01-roman-aqueduct",
+                    schedule_path=sched_path,
+                    exports_dir=exports_dir,
+                    dry_run=True,
+                )
+
+            self.assertEqual(recorded_cmds[0][recorded_cmds[0].index("--playlist-id") + 1], "PL_S1_CANON")
+            for short_cmd in recorded_cmds[1:]:
+                self.assertEqual(short_cmd[short_cmd.index("--playlist-id") + 1], "PL_SHORTS_CANON")
+            self.assertEqual(sched_path.read_text(encoding="utf-8"), sched_text2)
 
     def test_live_sequential_atomic_update_and_partial_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

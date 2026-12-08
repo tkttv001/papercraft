@@ -16,6 +16,7 @@ import threading
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CAPTURE_PY = os.path.join(REPO_ROOT, "skills", "papercraft", "scripts", "capture.py")
 MEASURE_PY = os.path.join(REPO_ROOT, "skills", "papercraft", "scripts", "measure.py")
+BUILD_THUMBNAIL_PY = os.path.join(REPO_ROOT, "studio", "scripts", "build_thumbnail.py")
 VALID_MUSIC_SOURCES = ("auto", "gemini", "procedural")
 MIN_MUSIC_BED_BYTES = 10_000
 _PRINT_LOCK = threading.Lock()
@@ -118,7 +119,28 @@ def capture_stills(ep_dir: str, rel_ep: str, timing: dict, workers: int = 2) -> 
             ],
             "Capture 1920x1080 thumbnail",
         )
-        shutil.copy2(os.path.join(frames_dir, "thumbnail.png"), os.path.join(out_dir, "thumbnail-16x9.png"))
+        raw_frame = os.path.join(frames_dir, "thumbnail.png")
+        shutil.copy2(raw_frame, os.path.join(out_dir, "thumbnail-raw.png"))
+        pkg_path = os.path.join(ep_dir, "youtube-package.md")
+        if os.path.isfile(pkg_path):
+            out_jpg = os.path.join(out_dir, "thumbnail-16x9.jpg")
+            run_checked(
+                [
+                    sys.executable, BUILD_THUMBNAIL_PY,
+                    "--ep", ep_dir,
+                    "--input", raw_frame,
+                    "--output", out_jpg,
+                    "--package", pkg_path,
+                ],
+                "Build High-CTR 1280x720 JPEG thumbnail -> output/thumbnail-16x9.jpg",
+            )
+        else:
+            with _PRINT_LOCK:
+                print(
+                    f"[assemble_episode] {pkg_path} not found yet; kept raw thumbnail PNG "
+                    f"(run build_thumbnail.py once youtube-package.md exists).",
+                    flush=True,
+                )
 
     def _capture_short_safe(sh: dict) -> None:
         sid = sh["id"]

@@ -6,9 +6,23 @@ Fails fast if any deliverable is missing or fails exact source==destination byte
 import argparse
 import glob
 import os
+import re
 import shutil
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def _extract_referenced_thumbnail(pkg_path: str) -> str | None:
+    """Return referenced thumbnail basename from youtube-package.md preamble, if present."""
+    with open(pkg_path, "r", encoding="utf-8-sig") as fh:
+        text = fh.read()
+    preamble = re.split(r"(?m)^##\s+", text, maxsplit=1)[0]
+    for line in preamble.splitlines():
+        if re.search(r"thumbnail", line, flags=re.IGNORECASE):
+            m = re.search(r"`([^`]+\.(?:png|jpe?g|webp))`", line, flags=re.IGNORECASE)
+            if m:
+                return os.path.basename(m.group(1).strip())
+    return None
 
 
 def collect_deliverables(ep_dir: str) -> list[str]:
@@ -19,7 +33,13 @@ def collect_deliverables(ep_dir: str) -> list[str]:
 
     mp4_files = sorted(glob.glob(os.path.join(output_dir, "*.mp4")))
     srt_files = sorted(glob.glob(os.path.join(output_dir, "*.srt")))
-    thumb_files = sorted(glob.glob(os.path.join(output_dir, "thumbnail*.png")))
+    thumb_files = sorted(
+        {
+            *glob.glob(os.path.join(output_dir, "thumbnail*.jpg")),
+            *glob.glob(os.path.join(output_dir, "thumbnail*.jpeg")),
+            *glob.glob(os.path.join(output_dir, "thumbnail*.png")),
+        }
+    )
     pkg_path = os.path.join(ep_dir, "youtube-package.md")
 
     missing = []
@@ -28,9 +48,13 @@ def collect_deliverables(ep_dir: str) -> list[str]:
     if not srt_files:
         missing.append("output/*.srt")
     if not thumb_files:
-        missing.append("output/thumbnail*.png")
+        missing.append("output/thumbnail*.jpg|png")
     if not os.path.isfile(pkg_path):
         missing.append("youtube-package.md")
+    else:
+        ref_thumb = _extract_referenced_thumbnail(pkg_path)
+        if ref_thumb and not os.path.isfile(os.path.join(output_dir, ref_thumb)):
+            missing.append(f"output/{ref_thumb} (referenced in youtube-package.md)")
     if missing:
         raise RuntimeError(f"[archive_and_clean] Missing required deliverable(s) in {ep_dir}: {', '.join(missing)}")
 

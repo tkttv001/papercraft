@@ -29,11 +29,13 @@ from tools.browser_session import DEFAULT_CDP_PORT  # noqa: E402
 DEFAULT_PROFILE = "life"
 DEFAULT_TARGET_CHANNEL_ID = "UCzLFJDQ5Dj5JI7cGbm5NWwQ"
 DEFAULT_TARGET_CHANNEL_NAME = "Folded Systems"
+DEFAULT_SHORTS_PLAYLIST_NAME = "Folded Systems — Shorts"
 DEFAULT_FORBIDDEN_CHANNEL_IDS: tuple[str, ...] = ("UCwkuMguQsV0_FhpDhSBhiIw",)
 DEBUG_DIR = REPO_ROOT / ".upload-debug"
 MAX_TITLE_CHARS = 100
 MAX_DESCRIPTION_CHARS = 5000
 MAX_TAGS_CHARS = 500
+MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024
 VALID_VISIBILITIES = ("private", "unlisted", "public", "scheduled")
 
 YOUTUBE_HOME_URL = "https://studio.youtube.com/"
@@ -83,6 +85,8 @@ class UploadJob:
     target_channel_name: str | None = DEFAULT_TARGET_CHANNEL_NAME
     forbidden_channel_ids: tuple[str, ...] = DEFAULT_FORBIDDEN_CHANNEL_IDS
     playlist: str | None = None
+    playlist_id: str | None = None
+    allow_create_playlist: bool = False
 
     def to_summary(self) -> dict[str, Any]:
         """Return a JSON-serializable summary of this job."""
@@ -300,8 +304,14 @@ def validate_upload_job(job: UploadJob) -> UploadJob:
     if job.thumbnail_path is not None and not job.is_short:
         if not job.thumbnail_path.is_file():
             raise FileNotFoundError(f"Thumbnail file not found: {job.thumbnail_path}")
-        if job.thumbnail_path.stat().st_size <= 0:
+        thumb_size = job.thumbnail_path.stat().st_size
+        if thumb_size <= 0:
             raise ValueError(f"Thumbnail file is empty (0 bytes): {job.thumbnail_path}")
+        if thumb_size > MAX_THUMBNAIL_BYTES:
+            raise NonRetryableUploadError(
+                f"Thumbnail file exceeds YouTube {MAX_THUMBNAIL_BYTES:,}-byte (2 MB) limit "
+                f"({thumb_size:,} bytes): {job.thumbnail_path}"
+            )
 
     if job.subtitles_path is not None and not job.is_short:
         if not job.subtitles_path.is_file():
@@ -1258,29 +1268,208 @@ def _fill_title_and_description(page: Any, job: UploadJob) -> None:
         _fill_contenteditable(page, desc_locators, job.description, "description")
 
 
-def _upload_thumbnail(page: Any, thumbnail_path: Path) -> None:
-    for selector in (
-        "ytcp-uploads-dialog ytcp-thumbnail-uploader input#file-loader[accept*='image']",
-        "ytcp-uploads-dialog ytcp-thumbnail-uploader #file-loader input[type='file']",
-        "ytcp-uploads-dialog input[type='file'][accept*='image']",
-        "ytcp-video-upload-dialog input[type='file'][accept*='image']",
-    ):
-        loc = page.locator(selector).first
+def _validate_thumbnail_file(thumbnail_path: Path) -> int:
+    if not thumbnail_path.is_file():
+        raise FileNotFoundError(f"Thumbnail file not found: {thumbnail_path}")
+    size = thumbnail_path.stat().st_size
+    if size <= 0:
+        raise ValueError(f"Thumbnail file is empty (0 bytes): {thumbnail_path}")
+    if size > MAX_THUMBNAIL_BYTES:
+        raise NonRetryableUploadError(
+            f"Thumbnail file exceeds YouTube {MAX_THUMBNAIL_BYTES:,}-byte (2 MB) limit "
+            f"({size:,} bytes): {thumbnail_path}"
+        )
+    return size
+
+
+def _inspect_custom_thumbnail_state(
+    page: Any,
+    *,
+    previous_src: str = "",
+    require_change: bool = False,
+) -> dict[str, Any]:
+    """Read custom thumbnail preview status, rejection errors, and phone prompts."""
+    res = page.evaluate(
+        """([prevSrc, requireChange]) => {
+            const doc = globalThis.document;
+            if (!doc) return { status: "unmocked" };
+            const visible = (el) => {
+                const r = el.getBoundingClientRect();
+                const s = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+            };
+            const phonePat = /verify your phone number|add custom thumbnails|xác minh số điện thoại|hình thu nhỏ (?:tuỳ|tùy) chỉnh/i;
+            const rejectPat = /bigger than 2\\s*mb|larger than 2\\s*mb|exceeds.*2\\s*mb|lớn hơn 2\\s*mb|vượt quá 2\\s*mb|file is too big|invalid image|không thể tải hình thu nhỏ|tệp quá lớn/i;
+            const dialogs = Array.from(doc.querySelectorAll("tp-yt-paper-dialog, ytcp-dialog, [role='dialog']"));
+            for (const d of dialogs) {
+                if (d.closest("ytcp-uploads-dialog, ytcp-video-upload-dialog")) continue;
+                if (visible(d) && phonePat.test(d.textContent || "")) {
+                    return { status: "phone_verification" };
+                }
+            }
+            const errContainers = Array.from(doc.querySelectorAll(
+                "ytcp-thumbnail-uploader, ytcp-video-thumbnail-uploader, ytcp-thumbnail-editor, tp-yt-paper-toast, ytcp-toast, .error-message, [role='alert']"
+            )).filter(visible);
+            for (const el of errContainers) {
+                const txt = (el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim();
+                if (rejectPat.test(txt)) {
+                    return { status: "rejected", error: txt.slice(0, 240) };
+                }
+            }
+            const uploaders = Array.from(doc.querySelectorAll(
+                "ytcp-video-thumbnail-uploader, ytcp-thumbnail-uploader, ytcp-thumbnail-editor, ytcp-still-cell"
+            ));
+            for (const up of uploaders) {
+                if (!visible(up)) continue;
+                const selectBtn = up.querySelector("button#select-button");
+                const selectVisible = Boolean(selectBtn && visible(selectBtn));
+                const imgs = Array.from(up.querySelectorAll("img"));
+                for (const img of imgs) {
+                    const src = (img.getAttribute("src") || img.currentSrc || "").trim();
+                    if (!src || /default_thumbnail|no_thumbnail|placeholder/i.test(src)) continue;
+                    const isLocalPreview = /^(?:data:image|blob:)/i.test(src);
+                    if (selectVisible && !isLocalPreview) continue;
+                    if (requireChange && !isLocalPreview && (!prevSrc || src === prevSrc)) continue;
+                    const w = Number(img.naturalWidth || 0);
+                    const h = Number(img.naturalHeight || 0);
+                    if (img.complete && w > 0 && h > 0) {
+                        return { status: "ok", naturalWidth: w, naturalHeight: h, src: src.slice(0, 160) };
+                    }
+                }
+            }
+            return { status: "pending", naturalWidth: 0, naturalHeight: 0 };
+        }""",
+        [previous_src, require_change],
+    )
+    return res if isinstance(res, dict) else {"status": "unmocked"}
+
+
+def _upload_thumbnail(
+    page: Any,
+    thumbnail_path: Path,
+    *,
+    scope_prefix: str = "ytcp-uploads-dialog, ytcp-video-upload-dialog",
+    debug_dir: Path = DEBUG_DIR,
+) -> dict[str, Any]:
+    _validate_thumbnail_file(thumbnail_path)
+
+    prev_state = _inspect_custom_thumbnail_state(page)
+    prev_src = str(prev_state.get("src") or "")
+    is_edit_surface = "ytcp-video-thumbnail-uploader" in scope_prefix or "ytcp-thumbnail-editor" in scope_prefix
+
+    attached = False
+    # Branch 1: Active A/B thumbnail experiment (#thumbnail-experiment-editor) -> Options -> Upload file -> Continue.
+    ab_opts = page.locator("#thumbnail-experiment-editor #options-button button, #thumbnail-experiment-editor #options-button").first
+    if is_edit_surface and _is_visible_locator(ab_opts, timeout_ms=400):
         try:
-            if loc.count() > 0:
-                loc.set_input_files(str(thumbnail_path), timeout=10_000)
-                page.wait_for_timeout(800)
-                break
+            page.evaluate("document.querySelector('#thumbnail-experiment-editor')?.scrollIntoView({block: 'center'})")
+            page.wait_for_timeout(300)
+            page.evaluate("""() => {
+                const btn = document.querySelector('#thumbnail-experiment-editor #options-button button, #thumbnail-experiment-editor #options-button');
+                if (btn) btn.click();
+            }""")
+            page.wait_for_timeout(500)
+            up_re = re.compile(r"^(upload file|tải tệp lên)$", flags=re.IGNORECASE)
+            up_item = page.locator("tp-yt-paper-item, [role='menuitem']").filter(has_text=up_re).last
+            if _is_visible_locator(up_item, timeout_ms=1_500):
+                up_item.click(timeout=3_000)
+                page.wait_for_timeout(700)
+                cont_re = re.compile(r"^(continue|tiếp tục)$", flags=re.IGNORECASE)
+                conf_btn = page.locator(
+                    "ytcp-confirmation-dialog #confirm-button button, ytcp-confirmation-dialog #confirm-button, "
+                    "tp-yt-paper-dialog #confirm-button button"
+                ).filter(has_text=cont_re).last
+                if _is_visible_locator(conf_btn, timeout_ms=2_000):
+                    try:
+                        with page.expect_file_chooser(timeout=4_000) as fc_info:
+                            conf_btn.click(timeout=3_000)
+                        fc_info.value.set_files(str(thumbnail_path))
+                        attached = True
+                        page.wait_for_timeout(800)
+                    except Exception:
+                        page.wait_for_timeout(800)
+                    # Clean up any lingering confirmation dialog / overlay backdrop so Save isn't intercepted.
+                    try:
+                        backdrop = page.locator("tp-yt-iron-overlay-backdrop.opened, ytcp-confirmation-dialog[opened]").first
+                        if _is_visible_locator(backdrop, timeout_ms=250):
+                            try:
+                                page.keyboard.press("Escape")
+                            except Exception:
+                                pass
+                            page.wait_for_timeout(300)
+                        if _is_visible_locator(backdrop, timeout_ms=200):
+                            page.evaluate("""() => {
+                                document.querySelectorAll('ytcp-confirmation-dialog tp-yt-paper-dialog, tp-yt-paper-dialog[opened]').forEach(d => {
+                                    if (typeof d.close === 'function') d.close();
+                                });
+                                document.querySelectorAll('tp-yt-iron-overlay-backdrop.opened').forEach(b => {
+                                    b.classList.remove('opened');
+                                    b.removeAttribute('opened');
+                                    b.style.display = 'none';
+                                });
+                            }""")
+                            page.wait_for_timeout(300)
+                    except Exception:
+                        pass
+                    if not attached:
+                        page.wait_for_timeout(1_500)
         except Exception:
-            continue
-    else:
+            attached = False
+
+    # Branch 2: Existing custom thumbnail on /edit (#select-button hidden, ytcp-thumbnail-editor #options-button visible).
+    if not attached and is_edit_surface:
+        sel_btn = page.locator("ytcp-thumbnail-editor button#select-button").first
+        ed_opts = page.locator("ytcp-thumbnail-editor #options-button button, ytcp-thumbnail-editor #options-button").first
+        if not _is_visible_locator(sel_btn, timeout_ms=300) and _is_visible_locator(ed_opts, timeout_ms=400):
+            try:
+                page.evaluate("document.querySelector('ytcp-thumbnail-editor')?.scrollIntoView({block: 'center'})")
+                page.wait_for_timeout(300)
+                page.evaluate("""() => {
+                    const btn = document.querySelector('ytcp-thumbnail-editor #options-button button, ytcp-thumbnail-editor #options-button');
+                    if (btn) btn.click();
+                }""")
+                page.wait_for_timeout(500)
+                change_re = re.compile(r"^(change|thay đổi)$", flags=re.IGNORECASE)
+                change_item = page.locator("tp-yt-paper-item, [role='menuitem']").filter(has_text=change_re).last
+                if _is_visible_locator(change_item, timeout_ms=2_000):
+                    with page.expect_file_chooser(timeout=5_000) as fc_info:
+                        change_item.click(timeout=3_000)
+                    fc_info.value.set_files(str(thumbnail_path))
+                    attached = True
+                    page.wait_for_timeout(800)
+            except Exception:
+                attached = False
+
+    # Branch 3: Standard fresh upload input#file-loader or #select-button.
+    if not attached:
+        file_selectors = [
+            "ytcp-uploads-dialog ytcp-thumbnail-uploader input#file-loader[accept*='image']",
+            "ytcp-uploads-dialog ytcp-thumbnail-uploader #file-loader input[type='file']",
+            "ytcp-uploads-dialog input[type='file'][accept*='image']",
+            "ytcp-video-upload-dialog input[type='file'][accept*='image']",
+            "ytcp-video-thumbnail-uploader input#file-loader[accept*='image']",
+            "ytcp-thumbnail-uploader input#file-loader[accept*='image']",
+            "ytcp-video-thumbnail-uploader input[type='file'], ytcp-thumbnail-uploader input[type='file']",
+        ]
+        for selector in file_selectors:
+            loc = page.locator(selector).first
+            try:
+                if loc.count() > 0:
+                    loc.set_input_files(str(thumbnail_path), timeout=10_000)
+                    page.wait_for_timeout(800)
+                    attached = True
+                    break
+            except Exception:
+                continue
+
+    if not attached:
         picker_locators = [
             page.locator("ytcp-uploads-dialog ytcp-thumbnail-uploader button#select-button").first,
-            page.locator("ytcp-uploads-dialog, ytcp-video-upload-dialog").get_by_role(
-                "button", name=re.compile(r"upload thumbnail|upload file|tải hình thu nhỏ", re.IGNORECASE)
+            page.locator("ytcp-video-thumbnail-uploader button#select-button, ytcp-thumbnail-uploader button#select-button, ytcp-thumbnail-editor button#select-button").first,
+            page.locator(scope_prefix).get_by_role(
+                "button", name=re.compile(r"upload thumbnail|upload file|tải hình thu nhỏ|tải tệp lên", re.IGNORECASE)
             ).first,
         ]
-        uploaded = False
         for picker in picker_locators:
             if not _is_visible_locator(picker, timeout_ms=500):
                 continue
@@ -1288,33 +1477,146 @@ def _upload_thumbnail(page: Any, thumbnail_path: Path) -> None:
                 with page.expect_file_chooser(timeout=5_000) as fc_info:
                     picker.click(timeout=5_000)
                 fc_info.value.set_files(str(thumbnail_path))
-                uploaded = True
+                attached = True
                 break
             except Exception:
                 continue
-        if not uploaded:
-            raise RuntimeError("Could not find YouTube thumbnail upload input or button.")
 
-    # Verify phone verification prompt did not block thumbnail upload
-    verify_prompt = page.evaluate(
-        """() => {
-            const pat = /verify your phone number|add custom thumbnails|xác minh số điện thoại|hình thu nhỏ (?:tuỳ|tùy) chỉnh/i;
-            const dialogs = Array.from(document.querySelectorAll("tp-yt-paper-dialog, ytcp-dialog, [role='dialog']"));
-            for (const d of dialogs) {
-                if (d.closest("ytcp-uploads-dialog, ytcp-video-upload-dialog")) continue;
-                const r = d.getBoundingClientRect();
-                const s = getComputedStyle(d);
-                if (r.width > 0 && r.height > 0 && s.display !== "none" && pat.test(d.textContent || "")) {
-                    return true;
-                }
-            }
-            return false;
-        }"""
-    )
-    if verify_prompt:
-        raise NonRetryableUploadError(
-            "YouTube custom thumbnails require phone verification on this channel."
+    if not attached:
+        raise RuntimeError("Could not find YouTube thumbnail upload input or button.")
+
+    # Verify preview image loaded cleanly (naturalWidth > 0) and no size rejection / phone prompt occurred.
+    require_change = bool(is_edit_surface and prev_src)
+    deadline = time.monotonic() + 12.0
+    last_state: dict[str, Any] = {"status": "pending"}
+    while time.monotonic() < deadline:
+        last_state = _inspect_custom_thumbnail_state(
+            page,
+            previous_src=prev_src,
+            require_change=require_change,
         )
+        st = last_state.get("status")
+        if st == "phone_verification":
+            save_debug_screenshot(page, "thumbnail-phone-verification", debug_dir)
+            raise NonRetryableUploadError(
+                "YouTube custom thumbnails require phone verification on this channel."
+            )
+        if st == "rejected":
+            save_debug_screenshot(page, "thumbnail-rejected", debug_dir)
+            raise NonRetryableUploadError(
+                f"YouTube rejected custom thumbnail {thumbnail_path}: {last_state.get('error', 'unknown error')}"
+            )
+        if st in ("ok", "unmocked"):
+            return last_state
+        page.wait_for_timeout(400)
+
+    save_debug_screenshot(page, "thumbnail-readback-failed", debug_dir)
+    raise RuntimeError(
+        f"Custom thumbnail preview readback failed (naturalWidth <= 0) for {thumbnail_path}: {last_state}"
+    )
+
+
+def _upload_thumbnail_on_edit(
+    page: Any,
+    video_id: str,
+    thumbnail_path: Path,
+    *,
+    job: UploadJob,
+    debug_dir: Path = DEBUG_DIR,
+) -> dict[str, Any]:
+    """Upload ``thumbnail_path`` on ``/video/<video_id>/edit``, save, reload, and verify."""
+    thumb_bytes = _validate_thumbnail_file(thumbnail_path)
+    edit_url = f"https://studio.youtube.com/video/{video_id}/edit"
+    _navigate_studio(page, edit_url)
+
+    deadline = time.monotonic() + 15.0
+    while time.monotonic() < deadline:
+        if _is_visible_locator(
+            page.locator("ytcp-video-thumbnail-uploader, ytcp-thumbnail-uploader, #still-picker").first,
+            timeout_ms=400,
+        ):
+            break
+        page.wait_for_timeout(300)
+
+    _verify_video_route_channel_guard(
+        page,
+        job,
+        stage="before-edit-thumbnail",
+        debug_dir=debug_dir,
+    )
+
+    _upload_thumbnail(
+        page,
+        thumbnail_path,
+        scope_prefix="ytcp-video-thumbnail-uploader, ytcp-thumbnail-uploader, body",
+        debug_dir=debug_dir,
+    )
+
+    save_re = re.compile(r"^(save|lưu)$", flags=re.IGNORECASE)
+    save_candidates = [
+        page.locator("ytcp-button#save").first,
+        page.get_by_role("button", name=save_re).first,
+        page.locator("ytcp-button, button").filter(has_text=save_re).last,
+    ]
+    save_clicked = False
+    save_deadline = time.monotonic() + 6.0
+    while time.monotonic() < save_deadline and not save_clicked:
+        for btn in save_candidates:
+            if not _is_visible_locator(btn, timeout_ms=300):
+                continue
+            try:
+                if btn.get_attribute("aria-disabled") == "true":
+                    continue
+            except Exception:
+                pass
+            try:
+                btn.click(timeout=3_000)
+                save_clicked = True
+                break
+            except Exception:
+                continue
+        if not save_clicked:
+            page.wait_for_timeout(250)
+
+    if not save_clicked:
+        raise RuntimeError(f"Save/Lưu button stayed disabled after uploading thumbnail for {video_id}.")
+
+    done_deadline = time.monotonic() + 10.0
+    while time.monotonic() < done_deadline:
+        save_btn = page.locator("ytcp-button#save").first
+        try:
+            if not _is_visible_locator(save_btn, timeout_ms=200) or save_btn.get_attribute("aria-disabled") == "true":
+                break
+        except Exception:
+            pass
+        page.wait_for_timeout(300)
+    page.wait_for_timeout(800)
+
+    page.reload(wait_until="domcontentloaded", timeout=30_000)
+    page.wait_for_timeout(2_500)
+    _verify_video_route_channel_guard(
+        page,
+        job,
+        stage="after-edit-thumbnail-reload",
+        debug_dir=debug_dir,
+    )
+    readback = _inspect_custom_thumbnail_state(page)
+    if readback.get("status") not in ("ok", "unmocked") or (
+        readback.get("status") == "ok" and int(readback.get("naturalWidth") or 0) <= 0
+    ):
+        save_debug_screenshot(page, f"thumbnail-reload-missing-{video_id}", debug_dir)
+        raise RuntimeError(
+            f"Thumbnail reload readback failed for {video_id} after Save: {readback}"
+        )
+    return {
+        "status": "thumbnail_updated",
+        "video_id": video_id,
+        "thumbnail_path": str(thumbnail_path),
+        "thumbnail_bytes": thumb_bytes,
+        "natural_width": readback.get("naturalWidth"),
+        "natural_height": readback.get("naturalHeight"),
+        "src": readback.get("src"),
+    }
 
 
 def _select_not_made_for_kids(page: Any) -> None:
@@ -1399,12 +1701,19 @@ def _verify_playlist_chip(page: Any, playlist_name: str) -> tuple[bool, str]:
     return _is_playlist_chip_confirmed(chip, playlist_name), chip
 
 
-def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
-    """Select an existing playlist or create it in Details or /edit step (EN & VI Studio UI).
+def _select_or_create_playlist(
+    page: Any,
+    playlist_name: str,
+    *,
+    playlist_id: str | None = None,
+    allow_create_playlist: bool = False,
+) -> str | None:
+    """Select an existing playlist (or create it when ``allow_create_playlist=True``).
 
     Returns a warning message on non-critical failure, or None on success.
     """
-    target = re.sub(r"\s+", " ", (playlist_name or "").strip())
+    target = unicodedata.normalize("NFC", re.sub(r"\s+", " ", (playlist_name or "").strip()))
+    target_id = (playlist_id or "").strip()
     if not target:
         return None
 
@@ -1427,8 +1736,9 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
 
         page.wait_for_timeout(500)
         dlg_selector = (
-            "ytcp-playlist-dialog, tp-yt-paper-dialog:has(ytcp-playlist-dialog), "
-            "tp-yt-paper-dialog, ytcp-dialog"
+            "ytcp-playlist-dialog tp-yt-paper-dialog#dialog, "
+            "ytcp-playlist-dialog tp-yt-paper-dialog, "
+            "ytcp-playlist-dialog, tp-yt-paper-dialog, ytcp-dialog"
         )
         dlg_re = re.compile(
             r"new playlist|danh sách phát mới|select playlists?|chọn danh sách phát|done|xong",
@@ -1436,26 +1746,45 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
         )
         playlist_dlg = page.locator(dlg_selector).filter(has_text=dlg_re).last
         if not _is_visible_locator(playlist_dlg, timeout_ms=4_000):
-            playlist_dlg = page.locator("ytcp-playlist-dialog").last
+            playlist_dlg = page.locator(
+                "ytcp-playlist-dialog tp-yt-paper-dialog#dialog, ytcp-playlist-dialog"
+            ).first
         if not _is_visible_locator(playlist_dlg, timeout_ms=2_000):
             page.keyboard.press("Escape")
             return f"Playlist selection dialog did not open for {target!r}."
 
-        # Wait briefly for playlist items or New playlist button to render inside the dialog.
-        items_deadline = time.monotonic() + 2.5
+        # Wait up to 6s for lazy Polymer playlist dialog spinner to finish and checkboxes/empty state to render.
+        items_deadline = time.monotonic() + 6.0
         while time.monotonic() < items_deadline:
-            if (
-                _is_visible_locator(playlist_dlg.locator("label, ytcp-checkbox-lit").first, timeout_ms=200)
-                or _is_visible_locator(playlist_dlg.locator("#new-playlist-button").first, timeout_ms=200)
-            ):
+            spinner_vis = _is_visible_locator(
+                page.locator("tp-yt-paper-spinner-lite, tp-yt-paper-spinner, [role='progressbar']").first,
+                timeout_ms=150,
+            )
+            has_items = _is_visible_locator(
+                playlist_dlg.locator("label, ytcp-checkbox-lit").first,
+                timeout_ms=150,
+            )
+            has_empty = False
+            if not has_items:
+                try:
+                    has_empty = bool(page.evaluate(
+                        """() => {
+                            const dlg = document.querySelector("[role='dialog']");
+                            return Boolean(dlg && /no playlists|không có danh sách phát/i.test(dlg.textContent || ""));
+                        }"""
+                    ))
+                except Exception:
+                    has_empty = False
+            if not spinner_vis and (has_items or has_empty):
                 break
             page.wait_for_timeout(200)
 
         def _toggle_matching_checkbox() -> str:
             res = page.evaluate(
-                """(targetName) => {
-                    const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
+                """([targetName, targetId]) => {
+                    const norm = (s) => (s || "").normalize("NFC").replace(/\\s+/g, " ").trim();
                     const want = norm(targetName).toLowerCase();
+                    const wantId = (targetId || "").trim();
                     const visible = (el) => {
                         const r = el.getBoundingClientRect();
                         const s = getComputedStyle(el);
@@ -1471,6 +1800,21 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
                         || box.hasAttribute("checked")
                         || box.querySelector("[aria-checked='true'], input:checked")
                     );
+                    const matchesId = (box) => {
+                        if (!wantId) return false;
+                        const row = box.closest("ytcp-playlist-row, li, [role='option'], div") || box;
+                        const attrs = [
+                            box.id || "",
+                            box.getAttribute("data-playlist-id") || "",
+                            row.getAttribute("data-playlist-id") || "",
+                        ];
+                        if (attrs.some((a) => a === wantId)) return true;
+                        const link = row.querySelector(`a[href*="${wantId}"]`);
+                        if (link) return true;
+                        const pid = (row.__data && row.__data.playlist && row.__data.playlist.playlistId)
+                            || (box.__data && box.__data.playlist && box.__data.playlist.playlistId);
+                        return pid === wantId;
+                    };
                     const dlg = Array.from(document.querySelectorAll("ytcp-playlist-dialog, tp-yt-paper-dialog, ytcp-dialog"))
                         .filter(visible)
                         .find((el) => /new playlist|danh sách phát mới|done|xong/i.test(el.textContent || "") || el.tagName.toLowerCase() === "ytcp-playlist-dialog");
@@ -1480,7 +1824,8 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
                     for (const box of boxes) {
                         const lbl = box.querySelector("#checkbox-label, .checkbox-label, .label, label");
                         const txt = norm((lbl ? (lbl.innerText || lbl.textContent) : "") || box.innerText || box.textContent || box.getAttribute("aria-label") || "");
-                        if (!txt || txt.toLowerCase() !== want) continue;
+                        const matched = matchesId(box) || (Boolean(txt) && txt.toLowerCase() === want);
+                        if (!matched) continue;
                         const innerCb = box.querySelector("[role='checkbox'], input[type='checkbox'], #checkbox") || box;
                         if (isBoxChecked(box, innerCb)) {
                             return "already_selected";
@@ -1494,7 +1839,7 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
                     }
                     return "not_found";
                 }""",
-                target,
+                [target, target_id],
             )
             return str(res or "not_found")
 
@@ -1522,6 +1867,12 @@ def _select_or_create_playlist(page: Any, playlist_name: str) -> str | None:
                     pass
 
         if match_state == "not_found":
+            if not allow_create_playlist:
+                page.keyboard.press("Escape")
+                return (
+                    f"Playlist {target!r} (id={target_id or None}) not found in playlist dialog "
+                    f"and allow_create_playlist=False; refusing to create duplicate."
+                )
             new_btn_re = re.compile(
                 r"^(new playlist|danh sách phát mới|create playlist|tạo danh sách phát)$",
                 flags=re.IGNORECASE,
@@ -1688,7 +2039,7 @@ def _ensure_playlist_on_edit(
     debug_dir: Path = DEBUG_DIR,
 ) -> str | None:
     """Verify or apply ``playlist_name`` on ``/video/<video_id>/edit`` and save cleanly."""
-    target = re.sub(r"\s+", " ", (playlist_name or "").strip())
+    target = unicodedata.normalize("NFC", re.sub(r"\s+", " ", (playlist_name or "").strip()))
     if not video_id or not target:
         return None
 
@@ -1714,7 +2065,12 @@ def _ensure_playlist_on_edit(
             _log(f"Playlist {target!r} already confirmed on /edit for {video_id}.")
             return None
 
-        sel_warn = _select_or_create_playlist(page, target)
+        sel_warn = _select_or_create_playlist(
+            page,
+            target,
+            playlist_id=job.playlist_id,
+            allow_create_playlist=job.allow_create_playlist,
+        )
         if sel_warn:
             return f"Playlist /edit fallback failed for {target!r}: {sel_warn}"
 
@@ -3153,7 +3509,7 @@ def run_upload(
                 retry_ui_step(
                     page,
                     "upload_thumbnail",
-                    lambda: _upload_thumbnail(page, job.thumbnail_path),
+                    lambda: _upload_thumbnail(page, job.thumbnail_path, debug_dir=debug_dir),
                     attempts=3,
                     debug_dir=debug_dir,
                 )
@@ -3168,7 +3524,12 @@ def run_upload(
             playlist_warn: str | None = None
             playlist_chip_ok = False
             if job.playlist:
-                playlist_warn = _select_or_create_playlist(page, job.playlist)
+                playlist_warn = _select_or_create_playlist(
+                    page,
+                    job.playlist,
+                    playlist_id=job.playlist_id,
+                    allow_create_playlist=job.allow_create_playlist,
+                )
                 playlist_chip_ok, _ = _verify_playlist_chip(page, job.playlist)
             if job.tags:
                 retry_ui_step(
@@ -3301,6 +3662,99 @@ def run_upload(
                 pass
 
 
+def run_update_thumbnail(
+    video_id: str,
+    thumbnail_path: Path,
+    *,
+    target_channel_id: str | None = DEFAULT_TARGET_CHANNEL_ID,
+    target_channel_name: str | None = DEFAULT_TARGET_CHANNEL_NAME,
+    forbidden_channel_ids: Sequence[str] = DEFAULT_FORBIDDEN_CHANNEL_IDS,
+    profile: str = DEFAULT_PROFILE,
+    port: int = DEFAULT_CDP_PORT,
+    dry_run: bool = False,
+    debug_dir: Path = DEBUG_DIR,
+) -> dict[str, Any]:
+    """Update and verify a custom thumbnail on an existing YouTube video via /edit."""
+    clean_vid = (video_id or "").strip()
+    if not clean_vid:
+        raise ValueError("video_id cannot be empty for update-thumbnail.")
+    thumb = Path(thumbnail_path).expanduser().resolve()
+    thumb_bytes = _validate_thumbnail_file(thumb)
+
+    job = UploadJob(
+        video_path=thumb,
+        title=f"Thumbnail Update ({clean_vid})",
+        thumbnail_path=thumb,
+        target_channel_id=target_channel_id,
+        target_channel_name=target_channel_name,
+        forbidden_channel_ids=tuple(forbidden_channel_ids),
+    )
+
+    from tools.browser_session import ensure_attached_cdp
+
+    profile_dir = resolve_profile_dir(profile)
+    cdp_url = ensure_attached_cdp(profile_dir=profile_dir, port=port, auto_start=True, minimized=True)
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise RuntimeError(
+            "Playwright Python package is not installed. Run: pip install playwright"
+        ) from exc
+
+    with sync_playwright() as p:
+        browser = p.chromium.connect_over_cdp(cdp_url)
+        if not browser.contexts:
+            raise RuntimeError(f"Attached Chrome at {cdp_url} has no open browser contexts.")
+        ctx = browser.contexts[0]
+        page = ctx.new_page()
+        try:
+            studio_state = open_youtube_studio_and_verify(page, debug_dir=debug_dir)
+            if studio_state.get("status") != "ready":
+                raise RuntimeError(f"YouTube Studio is not ready: {studio_state}")
+            channel_guard_info = ensure_target_channel_active(
+                page,
+                target_channel_id=job.target_channel_id,
+                target_channel_name=job.target_channel_name,
+                forbidden_channel_ids=job.forbidden_channel_ids,
+                debug_dir=debug_dir,
+            )
+            if dry_run:
+                edit_url = f"https://studio.youtube.com/video/{clean_vid}/edit"
+                _navigate_studio(page, edit_url)
+                _verify_video_route_channel_guard(
+                    page,
+                    job,
+                    stage="dry-run-edit-thumbnail",
+                    debug_dir=debug_dir,
+                )
+                return {
+                    "status": "dry_run_ok",
+                    "dry_run": True,
+                    "video_id": clean_vid,
+                    "thumbnail_path": str(thumb),
+                    "thumbnail_bytes": thumb_bytes,
+                    "active_channel_id": channel_guard_info["channel_id"],
+                    "active_channel_name": channel_guard_info.get("channel_name"),
+                    "channel_verified": True,
+                }
+            res = _upload_thumbnail_on_edit(page, clean_vid, thumb, job=job, debug_dir=debug_dir)
+            res["active_channel_id"] = channel_guard_info["channel_id"]
+            res["active_channel_name"] = channel_guard_info.get("channel_name")
+            res["channel_verified"] = True
+            res["dry_run"] = False
+            return res
+        finally:
+            try:
+                page.close()
+            except Exception:
+                pass
+            try:
+                browser.close()
+            except Exception:
+                pass
+
+
 # ---------------------------------------------------------------------------
 # CLI Entrypoint
 # ---------------------------------------------------------------------------
@@ -3311,6 +3765,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         description="Upload a Papercraft video or Short to YouTube Studio over CDP.",
     )
     parser.add_argument("--package", help="Path to youtube-package.md")
+    parser.add_argument("--update-thumbnail", metavar="VIDEO_ID", help="Update thumbnail on an existing YouTube video ID via /edit")
     parser.add_argument("--asset", default="main", help="Asset key in package (main, short01, short02, ...)")
     parser.add_argument("--title-index", type=int, default=1, help="1-based title option index under ## 1.")
     parser.add_argument("--video", help="Override video file path")
@@ -3347,7 +3802,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--playlist",
         default=None,
-        help="Optional YouTube playlist name to select or create in Details step",
+        help="Optional YouTube playlist name to select (or create when --allow-create-playlist is set)",
+    )
+    parser.add_argument(
+        "--playlist-id",
+        default=None,
+        help="Optional canonical YouTube playlist ID to match in playlist dialog",
+    )
+    parser.add_argument(
+        "--allow-create-playlist",
+        action="store_true",
+        help="Allow creating a new playlist if --playlist is not found (default: False to prevent duplicates)",
     )
     parser.add_argument("--profile", default=DEFAULT_PROFILE, help="Chrome profile name or path (default: life)")
     parser.add_argument("--port", type=int, default=DEFAULT_CDP_PORT, help=f"CDP port (default: {DEFAULT_CDP_PORT})")
@@ -3426,21 +3891,59 @@ def build_job_from_args(args: argparse.Namespace) -> UploadJob:
     job.forbidden_channel_ids = tuple(forbidden_list)
     raw_playlist = getattr(args, "playlist", None)
     job.playlist = raw_playlist.strip() if isinstance(raw_playlist, str) and raw_playlist.strip() else None
+    raw_playlist_id = getattr(args, "playlist_id", None)
+    job.playlist_id = raw_playlist_id.strip() if isinstance(raw_playlist_id, str) and raw_playlist_id.strip() else None
+    job.allow_create_playlist = bool(getattr(args, "allow_create_playlist", False))
 
     return validate_upload_job(job)
+
+
+def _parse_channel_guard_cli(args: argparse.Namespace) -> tuple[str | None, str | None, tuple[str, ...]]:
+    target_channel_id = getattr(args, "target_channel_id", DEFAULT_TARGET_CHANNEL_ID)
+    target_channel_name = getattr(args, "target_channel_name", DEFAULT_TARGET_CHANNEL_NAME)
+    raw_forbidden = getattr(args, "forbidden_channel_ids", DEFAULT_FORBIDDEN_CHANNEL_IDS)
+    if isinstance(raw_forbidden, str):
+        raw_forbidden = [raw_forbidden]
+    forbidden_list: list[str] = []
+    for item in raw_forbidden or ():
+        for part in str(item).split(","):
+            cleaned = part.strip()
+            if cleaned and cleaned not in forbidden_list:
+                forbidden_list.append(cleaned)
+    for default_bad in DEFAULT_FORBIDDEN_CHANNEL_IDS:
+        if default_bad not in forbidden_list:
+            forbidden_list.append(default_bad)
+    cid = target_channel_id.strip() if isinstance(target_channel_id, str) and target_channel_id.strip() else None
+    cname = target_channel_name.strip() if isinstance(target_channel_name, str) and target_channel_name.strip() else None
+    return cid, cname, tuple(forbidden_list)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     try:
-        job = build_job_from_args(args)
-        result = run_upload(
-            job,
-            profile=args.profile,
-            port=args.port,
-            dry_run=args.dry_run,
-        )
+        if getattr(args, "update_thumbnail", None):
+            if not args.thumbnail:
+                raise ValueError("--thumbnail is required when --update-thumbnail is specified.")
+            cid, cname, forbidden = _parse_channel_guard_cli(args)
+            result = run_update_thumbnail(
+                args.update_thumbnail,
+                Path(args.thumbnail),
+                target_channel_id=cid,
+                target_channel_name=cname,
+                forbidden_channel_ids=forbidden,
+                profile=args.profile,
+                port=args.port,
+                dry_run=args.dry_run,
+            )
+        else:
+            job = build_job_from_args(args)
+            result = run_upload(
+                job,
+                profile=args.profile,
+                port=args.port,
+                dry_run=args.dry_run,
+            )
     except Exception as exc:  # noqa: BLE001
         payload = {"error": str(exc), "type": type(exc).__name__}
         print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)

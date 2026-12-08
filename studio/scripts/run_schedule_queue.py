@@ -197,7 +197,23 @@ def validate_schedule(data: dict[str, Any]) -> dict[str, Any]:
             continue
         if not str(sr.get("playlist_name") or "").strip():
             errors.append(f"series[{sid}]: missing non-empty 'playlist_name'.")
+        pl_id = sr.get("playlist_id")
+        if pl_id is not None and (not isinstance(pl_id, str) or not pl_id.strip() or any(ch.isspace() for ch in pl_id)):
+            errors.append(f"series[{sid}]: playlist_id must be null or a non-whitespace string, got {pl_id!r}.")
         series_map[sid] = sr
+
+    shorts_pl_val = data.get("shorts_playlist_name")
+    if shorts_pl_val is None and isinstance(data.get("channel"), dict):
+        shorts_pl_val = data["channel"].get("shorts_playlist_name")
+    if shorts_pl_val is not None:
+        if not isinstance(shorts_pl_val, str) or not shorts_pl_val.strip():
+            errors.append(f"shorts_playlist_name: must be a non-empty string when present, got {shorts_pl_val!r}.")
+        else:
+            for sid, sr in series_map.items():
+                if str(sr.get("playlist_name") or "").strip().casefold() == shorts_pl_val.strip().casefold():
+                    errors.append(
+                        f"shorts_playlist_name {shorts_pl_val!r} must be distinct from series[{sid}].playlist_name."
+                    )
 
     episodes_raw = data.get("episodes")
     if not isinstance(episodes_raw, list) or not episodes_raw:
@@ -416,6 +432,37 @@ def _resolve_playlist_name(data: dict[str, Any], ep: dict[str, Any]) -> str | No
     return None
 
 
+def _resolve_asset_playlist(
+    data: dict[str, Any],
+    ep: dict[str, Any],
+    asset: str,
+) -> tuple[str | None, str | None]:
+    """Return ``(playlist_name, playlist_id)`` routing main episodes to Series and Shorts to Shorts playlist."""
+    if asset != "main":
+        channel = data.get("channel") if isinstance(data.get("channel"), dict) else {}
+        shorts_name = (
+            str(data.get("shorts_playlist_name") or channel.get("shorts_playlist_name") or "").strip()
+            or upload_youtube.DEFAULT_SHORTS_PLAYLIST_NAME
+        )
+        shorts_id = (
+            str(data.get("shorts_playlist_id") or channel.get("shorts_playlist_id") or "").strip()
+            or None
+        )
+        return shorts_name, shorts_id
+
+    pl_name = _resolve_playlist_name(data, ep)
+    pl_id = str(ep.get("playlist_id") or "").strip() or None
+    if not pl_id:
+        sid = str(ep.get("series_id") or "").strip()
+        for sr in data.get("series", []):
+            if isinstance(sr, dict) and str(sr.get("id") or "").strip() == sid:
+                sr_pid = str(sr.get("playlist_id") or "").strip()
+                if sr_pid:
+                    pl_id = sr_pid
+                    break
+    return pl_name, pl_id
+
+
 def _significant_tokens(text: str) -> set[str]:
     tokens = re.findall(r"[a-z0-9]+", (text or "").lower())
     return {t for t in tokens if len(t) > 2 and t not in _STOPWORDS}
@@ -596,7 +643,8 @@ def schedule_episode(
     pkg_path = Path(exports_dir).expanduser().resolve() / ep_id / "youtube-package.md"
     jobs = validate_package_matches_episode(ep, pkg_path, assets=ordered_assets)
     main_title = jobs["main"].title
-    playlist_name = _resolve_playlist_name(data, ep)
+    playlist_name, _ = _resolve_asset_playlist(data, ep, "main")
+    shorts_playlist_name, _ = _resolve_asset_playlist(data, ep, "short01")
 
     uploads = ep.setdefault("uploads", {"main": None, "short01": None, "short02": None})
     if not isinstance(uploads, dict):
@@ -629,8 +677,11 @@ def schedule_episode(
             "--port", str(port),
             "--json",
         ]
-        if playlist_name:
-            cmd.extend(["--playlist", playlist_name])
+        asset_playlist_name, asset_playlist_id = _resolve_asset_playlist(data, ep, asset)
+        if asset_playlist_name:
+            cmd.extend(["--playlist", asset_playlist_name])
+        if asset_playlist_id:
+            cmd.extend(["--playlist-id", asset_playlist_id])
         if asset != "main":
             cmd.extend(["--related-video", main_title])
         if dry_run:
@@ -683,6 +734,7 @@ def schedule_episode(
         "dry_run": dry_run,
         "status": ep.get("status"),
         "playlist": playlist_name,
+        "shorts_playlist": shorts_playlist_name,
         "target_channel_id": target_channel_id,
         "assets": asset_results,
         "uploads": uploads,

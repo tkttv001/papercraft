@@ -2,6 +2,8 @@
   "channel": {
     "id": "UCzLFJDQ5Dj5JI7cGbm5NWwQ",
     "name": "Folded Systems",
+    "shorts_playlist_name": "Folded Systems — Shorts",
+    "shorts_playlist_id": "PLfYMW1bhxQ1I",
     "forbidden_ids": [
       "UCwkuMguQsV0_FhpDhSBhiIw"
     ]
@@ -19,6 +21,7 @@
       "id": "s1",
       "title": "Series 1: Hydraulic Wonders",
       "playlist_name": "Series 1: Hydraulic Wonders",
+      "playlist_id": "PLHTLuBmnQaS0",
       "weeks": [
         1,
         2,
@@ -38,6 +41,7 @@
       "id": "s2",
       "title": "Series 2: Global Arteries",
       "playlist_name": "Series 2: Global Arteries",
+      "playlist_id": null,
       "weeks": [
         5,
         6,
@@ -56,6 +60,7 @@
       "id": "s3",
       "title": "Series 3: Urban Blueprints",
       "playlist_name": "Series 3: Urban Blueprints",
+      "playlist_id": null,
       "weeks": [
         8,
         9,
@@ -74,6 +79,7 @@
       "id": "s4",
       "title": "Series 4: Hidden Machines",
       "playlist_name": "Series 4: Hidden Machines",
+      "playlist_id": null,
       "weeks": [
         11,
         12,
@@ -276,11 +282,26 @@
         "ny_local": "2026-12-28T11:30:00-05:00",
         "utc": "2026-12-28T16:30:00Z"
       },
-      "status": "planned",
+      "status": "scheduled",
       "uploads": {
-        "main": null,
-        "short01": null,
-        "short02": null
+        "main": {
+          "video_id": "p50cZsYJipQ",
+          "video_url": "https://youtu.be/p50cZsYJipQ",
+          "scheduled_at": "2026-12-26T22:00:00+07:00",
+          "uploaded_at": "2026-12-08T03:01:51Z"
+        },
+        "short01": {
+          "video_id": "yrtVkwP0lZk",
+          "video_url": "https://youtube.com/shorts/yrtVkwP0lZk",
+          "scheduled_at": "2026-12-27T23:30:00+07:00",
+          "uploaded_at": "2026-12-08T03:02:32Z"
+        },
+        "short02": {
+          "video_id": "tvIFLn1qrqg",
+          "video_url": "https://youtube.com/shorts/tvIFLn1qrqg",
+          "scheduled_at": "2026-12-28T23:30:00+07:00",
+          "uploaded_at": "2026-12-08T03:03:01Z"
+        }
       }
     },
     {
