@@ -50,10 +50,10 @@
       "episode_ids": [
         "s2e01-tokyo-rail-hub",
         "s2e02-rotterdam-port",
-        "s2e03-harbor-tidal-barrier",
+        "s2e03-us-interstate-interchange",
         "s2e04-alpine-base-tunnel",
         "s2e05-london-underground",
-        "s2e06-hub-spoke-airport"
+        "s2e06-atlanta-mega-airport"
       ]
     },
     {
@@ -69,8 +69,8 @@
       "episode_ids": [
         "s3e01-barcelona-superblocks",
         "s3e02-amsterdam-bike-grid",
-        "s3e03-rome-sewer-grid",
-        "s3e04-london-1666-rebuild",
+        "s3e03-chicago-river-reversal",
+        "s3e04-boston-big-dig",
         "s3e05-paris-haussmann-underground",
         "s3e06-tokyo-flood-cathedral"
       ]
@@ -86,12 +86,12 @@
         13
       ],
       "episode_ids": [
-        "s4e01-medieval-watermill-factory",
+        "s4e01-hoover-dam-hydro",
         "s4e02-power-grid-balancing",
-        "s4e03-suspension-bridge-physics",
+        "s4e03-golden-gate-bridge",
         "s4e04-district-heating-nordic",
         "s4e05-skyscraper-wind-earthquakes",
-        "s4e06-city-water-cycle"
+        "s4e06-nyc-water-system"
       ]
     }
   ],
@@ -459,7 +459,7 @@
         "Driverless AGV grid routing boxes by manifest code to rail, truck & inland river barges",
         "Automated stacking yard cranes & tidal deep-berth quay wall managing 24/7 throughput"
       ],
-      "next_episode_id": "s2e03-harbor-tidal-barrier",
+      "next_episode_id": "s2e03-us-interstate-interchange",
       "publish_main": {
         "vn_local": "2027-01-09T22:00:00+07:00",
         "ny_local": "2027-01-09T10:00:00-05:00",
@@ -483,18 +483,18 @@
       }
     },
     {
-      "id": "s2e03-harbor-tidal-barrier",
+      "id": "s2e03-us-interstate-interchange",
       "series_id": "s2",
       "playlist_name": "Series 2: Global Arteries",
       "episode_index": 9,
       "week": 6,
       "phase": "scale",
-      "title": "How Giant Storm Surge Barriers Save Whole Cities from Flooding",
+      "title": "How America's 4-Level Highway Interchanges Prevent Gridlock",
       "pack": "studio/packs/systems-pack.js",
       "hero_mechanics": [
-        "Twin curved Maeslant-style floating sector gates pivoting out from dry docks to seal the harbor channel",
-        "Counterweighted bascule road-and-rail drawbridge lifting synchronously with shipping lock traffic",
-        "Ballast flood-sinking valves & storm-surge height gauge driving automated barrier closure"
+        "4-level directional stack interchange separating 8 high-speed highway movements without tight cloverleaf loops",
+        "Braided collector-distributor ramps eliminating dangerous short-distance merge-and-weave bottlenecks",
+        "Dynamic overhead gantry signage, ramp-metering signals & reversible express lanes flexing with rush-hour tides"
       ],
       "next_episode_id": "s2e04-alpine-base-tunnel",
       "publish_main": {
@@ -570,7 +570,7 @@
         "Gravity-assisted station humps using downward acceleration and upward braking ramps to save energy",
         "Cross-river escalator shafts, ventilation fans & signaling block loops keeping deep lines synchronized"
       ],
-      "next_episode_id": "s2e06-hub-spoke-airport",
+      "next_episode_id": "s2e06-atlanta-mega-airport",
       "publish_main": {
         "vn_local": "2027-01-19T23:00:00+07:00",
         "ny_local": "2027-01-19T11:00:00-05:00",
@@ -594,18 +594,18 @@
       }
     },
     {
-      "id": "s2e06-hub-spoke-airport",
+      "id": "s2e06-atlanta-mega-airport",
       "series_id": "s2",
       "playlist_name": "Series 2: Global Arteries",
       "episode_index": 12,
       "week": 7,
       "phase": "scale",
-      "title": "How Mega-Airports Turn 1,000 Planes Around Every Single Day",
+      "title": "How Atlanta's Mega-Airport Turns 2,000 Flights Around Daily",
       "pack": "studio/packs/systems-pack.js",
       "hero_mechanics": [
-        "Parallel runway wave bank timing arrivals and departures into synchronized 90-minute connection waves",
-        "Under-terminal high-speed baggage tilt-tray sorter routing thousands of bags between concourses",
-        "45-minute apron turnaround choreography: refueling, catering, tug pushback & taxiway de-confliction"
+        "5 parallel east-west runways staging simultaneous arrivals and departures in synchronized 90-minute connection waves",
+        "Underground Plane Train spine & high-speed baggage tilt-tray sorter linking 7 parallel concourses in minutes",
+        "45-minute apron turnaround choreography: hydrant refueling, tug pushback & dual-alley taxiway de-confliction"
       ],
       "next_episode_id": "s3e01-barcelona-superblocks",
       "publish_main": {
@@ -681,7 +681,7 @@
         "Continuous green-wave signal timing & submerged canal-side multi-thousand bicycle parking garages",
         "Modal-filter residential canals converting vehicle rat-runs into silent low-stress corridors"
       ],
-      "next_episode_id": "s3e03-rome-sewer-grid",
+      "next_episode_id": "s3e03-chicago-river-reversal",
       "publish_main": {
         "vn_local": "2027-01-30T22:00:00+07:00",
         "ny_local": "2027-01-30T10:00:00-05:00",
@@ -705,20 +705,20 @@
       }
     },
     {
-      "id": "s3e03-rome-sewer-grid",
+      "id": "s3e03-chicago-river-reversal",
       "series_id": "s3",
       "playlist_name": "Series 3: Urban Blueprints",
       "episode_index": 15,
       "week": 9,
       "phase": "scale",
-      "title": "How Ancient Rome Flushed a City of One Million People",
+      "title": "How Chicago Lifted Its Entire City and Reversed a River",
       "pack": "studio/packs/systems-pack.js",
       "hero_mechanics": [
-        "2-tier Roman urban plumbing linking elevated aqueduct fountains to constant greywater flushing",
-        "Barrel-vaulted Cloaca Maxima stone culvert draining marshy forums straight into the Tiber River",
-        "Tiber flood backflow gates & stepped inspection shafts maintaining continuous scour velocity"
+        "Synchronized screw-jack lift raising entire masonry city blocks by 10 feet to thread gravity brick sewers beneath",
+        "28-mile Sanitary & Ship Canal cutting through the continental divide to reverse Chicago River flow away from Lake Michigan",
+        "Lakefront miter controlling lock, double-deck Wacker Drive & counterweighted bascule bridges keeping river freight moving"
       ],
-      "next_episode_id": "s3e04-london-1666-rebuild",
+      "next_episode_id": "s3e04-boston-big-dig",
       "publish_main": {
         "vn_local": "2027-02-02T23:00:00+07:00",
         "ny_local": "2027-02-02T11:00:00-05:00",
@@ -742,18 +742,18 @@
       }
     },
     {
-      "id": "s3e04-london-1666-rebuild",
+      "id": "s3e04-boston-big-dig",
       "series_id": "s3",
       "playlist_name": "Series 3: Urban Blueprints",
       "episode_index": 16,
       "week": 9,
       "phase": "scale",
-      "title": "How the Great Fire of 1666 Redesigned London's Streets & Water",
+      "title": "How Boston Buried an 8-Lane Highway Under a Living City",
       "pack": "studio/packs/systems-pack.js",
       "hero_mechanics": [
-        "Before/after street cross-section replacing overhanging timber alleys with brick party-wall firebreaks",
-        "Widened wharf setbacks with stone-lined conduits and hollowed-elm pressurized water mains",
-        "Standardized Rebuilding Act street widths & parish fire-engine/hook response stations"
+        "Slurry-wall subterranean expressway excavated directly beneath a live elevated steel viaduct without halting traffic",
+        "Ground-freezing soil stabilization & hydraulic tunnel-jacking sliding massive concrete boxes under active rail tracks",
+        "Immersed harbor steel tubes floated into seabed trenches alongside the asymmetric Zakim cable-stayed bridge & Greenway parks"
       ],
       "next_episode_id": "s3e05-paris-haussmann-underground",
       "publish_main": {
@@ -829,7 +829,7 @@
         "6.3-km deep bedrock collector tunnel feeding a 59-pillar underground pressure-balancing cathedral",
         "Jet-engine-derived 14,000-hp turbine pumps discharging 200 tons/sec safely into the Edo River"
       ],
-      "next_episode_id": "s4e01-medieval-watermill-factory",
+      "next_episode_id": "s4e01-hoover-dam-hydro",
       "publish_main": {
         "vn_local": "2027-02-13T22:00:00+07:00",
         "ny_local": "2027-02-13T10:00:00-05:00",
@@ -853,18 +853,18 @@
       }
     },
     {
-      "id": "s4e01-medieval-watermill-factory",
+      "id": "s4e01-hoover-dam-hydro",
       "series_id": "s4",
       "playlist_name": "Series 4: Hidden Machines",
       "episode_index": 19,
       "week": 11,
       "phase": "scale",
-      "title": "How Medieval Watermills Powered an Early Industrial Revolution",
+      "title": "How Hoover Dam Holds Back 35 Billion Tons of Water",
       "pack": "studio/packs/systems-pack.js",
       "hero_mechanics": [
-        "River weir & sluice-gated mill race building hydraulic head onto overshot timber waterwheels",
-        "Wooden camshafts & lantern gears converting rotary torque into trip-hammers, saws & paper beaters",
-        "Synchronized workshop cascade sharing one diverted river channel across 4 industrial bays"
+        "Curved arch-gravity concrete monolith wedging Lake Mead's colossal hydrostatic thrust into Black Canyon bedrock walls",
+        "Four 395-foot intake towers plunging water through steel-lined bedrock penstocks into 17 Francis hydroelectric turbines",
+        "Twin angled drum-gate spillway tunnels & 582-mile cooling-pipe concrete block matrix built to survive flood surges"
       ],
       "next_episode_id": "s4e02-power-grid-balancing",
       "publish_main": {
@@ -896,14 +896,14 @@
       "episode_index": 20,
       "week": 11,
       "phase": "scale",
-      "title": "How the Power Grid Balances Supply and Demand Every Second",
+      "title": "How US & European Power Grids Stay Balanced Every Second",
       "pack": "studio/packs/systems-pack.js",
       "hero_mechanics": [
-        "Live 50/60Hz frequency balance linking baseload plants, wind/solar arrays & city evening demand spikes",
+        "Live 60Hz (US) & 50Hz (EU) frequency balance linking baseload plants, wind/solar arrays & evening demand spikes",
         "Pumped-hydro mountain reservoir & grid battery banks absorbing midday surplus and releasing fast reserve",
-        "Step-up/step-down substation transformers & transmission corridors preventing cascading blackouts"
+        "High-voltage substation transformers & regional interconnects isolating faults to prevent cascading blackouts"
       ],
-      "next_episode_id": "s4e03-suspension-bridge-physics",
+      "next_episode_id": "s4e03-golden-gate-bridge",
       "publish_main": {
         "vn_local": "2027-02-20T22:00:00+07:00",
         "ny_local": "2027-02-20T10:00:00-05:00",
@@ -927,18 +927,18 @@
       }
     },
     {
-      "id": "s4e03-suspension-bridge-physics",
+      "id": "s4e03-golden-gate-bridge",
       "series_id": "s4",
       "playlist_name": "Series 4: Hidden Machines",
       "episode_index": 21,
       "week": 12,
       "phase": "scale",
-      "title": "How Suspension Bridges Hold Up Millions of Tons in High Winds",
+      "title": "How the Golden Gate Bridge Survives 100-MPH Winds & Quakes",
       "pack": "studio/packs/systems-pack.js",
       "hero_mechanics": [
-        "Force-flow diagram showing deck dead-load pulling parabolic main cables into deep bedrock anchorages",
-        "Aerodynamic box-girder deck profile & slotted wind vents neutralizing vortex-shedding resonance",
-        "Vertical suspender cables & tall compression towers flexing smoothly under thermal & traffic loads"
+        "Force-flow diagram tracing traffic dead-load up vertical suspenders into 27,572-wire parabolic cables & bedrock anchorages",
+        "Open stiffening truss & seismic viscous dampers neutralizing Pacific storm vortex shedding and fault-line shear waves",
+        "Stepped Art Deco steel compression towers flexing smoothly under thermal expansion and San Francisco fog gusts"
       ],
       "next_episode_id": "s4e04-district-heating-nordic",
       "publish_main": {
@@ -1007,14 +1007,14 @@
       "episode_index": 23,
       "week": 13,
       "phase": "scale",
-      "title": "How Supertall Skyscrapers Survive Earthquakes and Typhoon Winds",
+      "title": "How Supertall Skyscrapers Survive Earthquakes & High Winds",
       "pack": "studio/packs/systems-pack.js",
       "hero_mechanics": [
-        "Sectioned supertall core revealing a 660-ton suspended tuned mass damper swinging out-of-phase",
+        "Sectioned supertall core revealing a 660-ton suspended tuned mass damper swinging out-of-phase against wind sway",
         "Base-isolation elastomeric bearings decoupling bedrock shear waves from upper structural frames",
-        "Setback spiral facade corners & perforated wind floors breaking up Karman vortex shedding"
+        "Setback spiral facade corners & open Manhattan-style wind-portal floors breaking up Karman vortex shedding"
       ],
-      "next_episode_id": "s4e06-city-water-cycle",
+      "next_episode_id": "s4e06-nyc-water-system",
       "publish_main": {
         "vn_local": "2027-03-02T23:00:00+07:00",
         "ny_local": "2027-03-02T11:00:00-05:00",
@@ -1038,18 +1038,18 @@
       }
     },
     {
-      "id": "s4e06-city-water-cycle",
+      "id": "s4e06-nyc-water-system",
       "series_id": "s4",
       "playlist_name": "Series 4: Hidden Machines",
       "episode_index": 24,
       "week": 13,
       "phase": "scale",
-      "title": "Where Every Drop Goes — The Hidden Water Loop of a Modern City",
+      "title": "How New York Delivers a Billion Gallons of Water With No Pumps",
       "pack": "studio/packs/systems-pack.js",
       "hero_mechanics": [
-        "Watershed intake reservoir, rapid sand/carbon treatment basins & elevated pressure towers",
-        "Gravity-pressurized street grid delivering tap water vs deep gravity sanitary/stormwater sewers",
-        "Biological aeration & UV reclamation plant returning purified water downstream into the river loop"
+        "Catskill & Delaware mountain watershed reservoirs feeding 100-mile deep-bedrock gravity tunnels straight into New York City",
+        "Iconic cedar rooftop water towers buffering gravity street pressure alongside deep underground water mains & sewers",
+        "Modern biological aeration & UV wastewater reclamation plants returning purified water cleanly into the harbor loop"
       ],
       "next_episode_id": null,
       "publish_main": {

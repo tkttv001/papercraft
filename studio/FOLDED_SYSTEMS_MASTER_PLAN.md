@@ -85,30 +85,30 @@ Nhịp cố định: **Thứ Ba `23:00 +07:00`** (`Shorts` Thứ Tư & Thứ Nă
 |---|---|---|---|---|
 | **W5** | `s2e01-tokyo-rail-hub` | **Tue `2027-01-05 23:00`** | Wed `01-06 23:30` \| Thu `01-07 23:30` | *How Tokyo's Rail Hub Moves 3.5 Million People Without Colliding* |
 | **W5** | `s2e02-rotterdam-port` | **Sat `2027-01-09 22:00`** | Sun `01-10 23:30` \| Mon `01-11 23:30` | *How an Automated Mega-Port Moves 10,000 Containers by Dawn* |
-| **W6** | `s2e03-harbor-tidal-barrier` | **Tue `2027-01-12 23:00`** | Wed `01-13 23:30` \| Thu `01-14 23:30` | *How Giant Storm Surge Barriers Save Whole Cities from Flooding* |
+| **W6** | `s2e03-us-interstate-interchange` | **Tue `2027-01-12 23:00`** | Wed `01-13 23:30` \| Thu `01-14 23:30` | *How America's 4-Level Highway Interchanges Prevent Gridlock* |
 | **W6** | `s2e04-alpine-base-tunnel` | **Sat `2027-01-16 22:00`** | Sun `01-17 23:30` \| Mon `01-18 23:30` | *How Engineers Carve High-Speed Rail Tunnels Under the Alps* |
 | **W7** | `s2e05-london-underground` | **Tue `2027-01-19 23:00`** | Wed `01-20 23:30` \| Thu `01-21 23:30` | *How the London Underground Keeps 5 Million Daily Riders Moving* |
-| **W7** | `s2e06-hub-spoke-airport` | **Sat `2027-01-23 22:00`** | Sun `01-24 23:30` \| Mon `01-25 23:30` | *How Mega-Airports Turn 1,000 Planes Around Every Single Day* |
+| **W7** | `s2e06-atlanta-mega-airport` | **Sat `2027-01-23 22:00`** | Sun `01-24 23:30` \| Mon `01-25 23:30` | *How Atlanta's Mega-Airport Turns 2,000 Flights Around Daily* |
 
 #### `Series 3: Urban Blueprints` *(`W8–W10`)*
 | Tuần | Tập (`id`) | Main (`VN +07:00`) | Short 01 \| Short 02 | Tiêu đề SEO |
 |---|---|---|---|---|
 | **W8** | `s3e01-barcelona-superblocks` | **Tue `2027-01-26 23:00`** | Wed `01-27 23:30` \| Thu `01-28 23:30` | *How Barcelona's Superblocks Reclaimed Streets From Traffic* |
 | **W8** | `s3e02-amsterdam-bike-grid` | **Sat `2027-01-30 22:00`** | Sun `01-31 23:30` \| Mon `02-01 23:30` | *How Amsterdam Engineered Cities Around Bikes Instead of Cars* |
-| **W9** | `s3e03-rome-sewer-grid` | **Tue `2027-02-02 23:00`** | Wed `02-03 23:30` \| Thu `02-04 23:30` | *How Ancient Rome Flushed a City of One Million People* |
-| **W9** | `s3e04-london-1666-rebuild` | **Sat `2027-02-06 22:00`** | Sun `02-07 23:30` \| Mon `02-08 23:30` | *How the Great Fire of 1666 Redesigned London's Streets & Water* |
+| **W9** | `s3e03-chicago-river-reversal` | **Tue `2027-02-02 23:00`** | Wed `02-03 23:30` \| Thu `02-04 23:30` | *How Chicago Lifted Its Entire City and Reversed a River* |
+| **W9** | `s3e04-boston-big-dig` | **Sat `2027-02-06 22:00`** | Sun `02-07 23:30` \| Mon `02-08 23:30` | *How Boston Buried an 8-Lane Highway Under a Living City* |
 | **W10** | `s3e05-paris-haussmann-underground` | **Tue `2027-02-09 23:00`** | Wed `02-10 23:30` \| Thu `02-11 23:30` | *The Hidden Underground Machine Beneath Haussmann's Paris* |
 | **W10** | `s3e06-tokyo-flood-cathedral` | **Sat `2027-02-13 22:00`** | Sun `02-14 23:30` \| Mon `02-15 23:30` | *Inside Tokyo's Giant Underground Flood-Control Cathedral* |
 
 #### `Series 4: Hidden Machines` *(`W11–W13`)*
 | Tuần | Tập (`id`) | Main (`VN +07:00`) | Short 01 \| Short 02 | Tiêu đề SEO |
 |---|---|---|---|---|
-| **W11** | `s4e01-medieval-watermill-factory` | **Tue `2027-02-16 23:00`** | Wed `02-17 23:30` \| Thu `02-18 23:30` | *How Medieval Watermills Powered an Early Industrial Revolution* |
-| **W11** | `s4e02-power-grid-balancing` | **Sat `2027-02-20 22:00`** | Sun `02-21 23:30` \| Mon `02-22 23:30` | *How the Power Grid Balances Supply and Demand Every Second* |
-| **W12** | `s4e03-suspension-bridge-physics` | **Tue `2027-02-23 23:00`** | Wed `02-24 23:30` \| Thu `02-25 23:30` | *How Suspension Bridges Hold Up Millions of Tons in High Winds* |
+| **W11** | `s4e01-hoover-dam-hydro` | **Tue `2027-02-16 23:00`** | Wed `02-17 23:30` \| Thu `02-18 23:30` | *How Hoover Dam Holds Back 35 Billion Tons of Water* |
+| **W11** | `s4e02-power-grid-balancing` | **Sat `2027-02-20 22:00`** | Sun `02-21 23:30` \| Mon `02-22 23:30` | *How US & European Power Grids Stay Balanced Every Second* |
+| **W12** | `s4e03-golden-gate-bridge` | **Tue `2027-02-23 23:00`** | Wed `02-24 23:30` \| Thu `02-25 23:30` | *How the Golden Gate Bridge Survives 100-MPH Winds & Quakes* |
 | **W12** | `s4e04-district-heating-nordic` | **Sat `2027-02-27 22:00`** | Sun `02-28 23:30` \| Mon `03-01 23:30` | *How Nordic Cities Heat Entire Neighborhoods From One Pipe Grid* |
-| **W13** | `s4e05-skyscraper-wind-earthquakes` | **Tue `2027-03-02 23:00`** | Wed `03-03 23:30` \| Thu `03-04 23:30` | *How Supertall Skyscrapers Survive Earthquakes and Typhoon Winds* |
-| **W13** | `s4e06-city-water-cycle` | **Sat `2027-03-06 22:00`** | Sun `03-07 23:30` \| Mon `03-08 23:30` | *Where Every Drop Goes — The Hidden Water Loop of a Modern City* |
+| **W13** | `s4e05-skyscraper-wind-earthquakes` | **Tue `2027-03-02 23:00`** | Wed `03-03 23:30` \| Thu `03-04 23:30` | *How Supertall Skyscrapers Survive Earthquakes & High Winds* |
+| **W13** | `s4e06-nyc-water-system` | **Sat `2027-03-06 22:00`** | Sun `03-07 23:30` \| Mon `03-08 23:30` | *How New York Delivers a Billion Gallons of Water With No Pumps* |
 
 ---
 

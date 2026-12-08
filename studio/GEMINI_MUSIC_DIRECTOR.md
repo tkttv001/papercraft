@@ -64,7 +64,7 @@ Danh sách cố định 17 chuỗi khớp nguyên văn với dropdown của Gemi
 | 5 | `"Tuỳ chỉnh"` | ⭐⭐⭐⭐⭐ | Nhạc cụ bản địa đặc thù (`Persian Qanat` với Oud/Ney, `Angkor Hydraulic` với sáo trúc/đàn gảy). |
 | 6 | `"Nhạc điện ảnh"` | ⭐⭐⭐⭐ | Cao trào (`dramatic_climax`), khủng hoảng (`rainDusk`), đại công trình (`Panama Canal`, `Alpine Tunnel`, `Bridges`). |
 | 7 | `"Điện tử"` | ⭐⭐⭐⭐ | Hệ thống công nghệ chính xác cao (`Tokyo Rail Hub`, `Power Grid Balancing`, analog synth tối giản). |
-| 8 | `"Nhạc dân gian"` | ⭐⭐⭐⭐ | Xưởng thủ công tiền công nghiệp (`Medieval Watermill Factory`). |
+| 8 | `"Nhạc dân gian"` | ⭐⭐⭐⭐ | Xưởng thủ công tiền công nghiệp hoặc bối cảnh dân gian (khi `script.json` chỉ định riêng). |
 | 9 | `"Jazz và Blues"` | ⭐⭐⭐ | Bối cảnh đô thị cổ điển / điều tra nhẹ nhàng nếu cấu hình riêng. |
 | 10 | `"Đồng quê"` | ⭐⭐⭐ | Hành trình đồng nội mộc mạc (nếu cấu hình riêng). |
 | 11 | `"Latinh"` | ⭐⭐ | Chỉ dùng khi `script.json` chỉ định cho vùng văn hóa Mỹ Latinh tối giản. |
@@ -83,19 +83,22 @@ Hàm `resolve_sonic_soul(script_spec, schedule_entry=None)` tự động kết h
 
 | Series / Chủ đề | Tập tiêu biểu | Nhạc cụ Chủ đạo (1–2) | Thể loại Chính → Cao trào → Kết | Dải BPM | Không gian Âm học |
 |---|---|---|---|---|---|
-| **La Mã & Địa Trung Hải** | `s1e01-roman-aqueduct`, `s3e03-rome-sewer-grid` | `Solo Cello & Classical Nylon Guitar` | `Cổ điển` → `Nhạc điện ảnh` → `Ambient` | `68 → 92` | Sunlit Mediterranean limestone colonnade |
+| **La Mã & Địa Trung Hải** | `s1e01-roman-aqueduct` | `Solo Cello & Classical Nylon Guitar` | `Cổ điển` → `Nhạc điện ảnh` → `Ambient` | `68 → 92` | Sunlit Mediterranean limestone colonnade |
 | **Kênh đào Nhiệt đới** | `s1e02-panama-canal` | `Warm Acoustic Marimba & Solo Cello` | `Nhạc điện ảnh` → `Nhạc điện ảnh` → `Ambient` | `72 → 94` | Humid tropical canal lock chamber |
-| **Thủy lợi & Đê biển Hà Lan** | `s1e03-dutch-polders`, `s2e03-harbor-tidal-barrier` | `Muted Grand Piano & Chamber Cello` | `Cổ điển` → `Nhạc điện ảnh` → `Ambient` | `66 → 90` | Windswept North Sea coastal dike |
+| **Thủy lợi & Đê biển Hà Lan** | `s1e03-dutch-polders` | `Muted Grand Piano & Chamber Cello` | `Cổ điển` → `Nhạc điện ảnh` → `Ambient` | `66 → 90` | Windswept North Sea coastal dike |
 | **Đầm phá Venice** | `s1e04-venice-lagoon` | `Chamber Solo Violin & Acoustic Harp` | `Cổ điển` → `Nhạc điện ảnh` → `Ambient` | `66 → 88` | Shimmering Adriatic stone colonnade |
 | **Kênh ngầm Sa mạc Ba Tư** | `s1e05-persian-qanat` | `Persian Oud & Ney Reed Flute` | `Tuỳ chỉnh` → `Tuỳ chỉnh` → `Ambient` | `66 → 86` | Starlit desert oasis courtyard |
 | **Thủy lợi Gió mùa Angkor** | `s1e06-angkor-hydraulic` | `Solo Bamboo Flute & Plucked Zither` | `Tuỳ chỉnh` → `Nhạc điện ảnh` → `Ambient` | `66 → 88` | Vast sandstone temple reservoir |
 | **Đường sắt & Siêu đô thị Tokyo** | `s2e01-tokyo-rail-hub` | `Minimalist Grand Piano & Clean Analog Synth` | `Điện tử` → `Điện tử` → `Ambient` | `74 → 96` | Crystalline Tokyo transit concourse |
 | **Đại sảnh Chống ngập Tokyo** | `s3e06-tokyo-flood-cathedral` | `Minimalist Grand Piano & Deep Solo Cello` | `Ambient` → `Nhạc điện ảnh` → `Ambient` | `64 → 90` | Colossal concrete subterranean hall |
-| **Cảng Tự động Rotterdam / Sân bay** | `s2e02-rotterdam-port`, `s2e06-hub-spoke-airport` | `Clean Marimba Mallet & Electric Piano` | `Lo-fi` → `Điện tử` → `Ambient` | `74 → 92` | Vast twilight harbor logistics terminal |
+| **Cảng Tự động Rotterdam / Sân bay Atlanta** | `s2e02-rotterdam-port`, `s2e06-atlanta-mega-airport` | `Clean Marimba Mallet & Electric Piano` | `Lo-fi` → `Điện tử` → `Ambient` | `74 → 92` | Vast twilight harbor logistics terminal |
+| **Nút giao Cao tốc Liên bang Mỹ** | `s2e03-us-interstate-interchange` | `Warm Electric Piano & Clean Acoustic Guitar` | `Lo-fi` → `Điện tử` → `Ambient` | `74 → 94` | Sunlit elevated American highway overpass |
 | **Hầm xuyên núi Alps** | `s2e04-alpine-base-tunnel` | `Solo Cello & Grand Piano` | `Nhạc điện ảnh` → `Nhạc điện ảnh` → `Ambient` | `68 → 92` | Deep granite Alpine mountain bore |
 | **Đô thị Nhân văn Châu Âu** | `s3e01-barcelona-superblocks`, `s3e02-amsterdam-bike-grid` | `Fingerpicked Acoustic Guitar & Warm Upright Bass` | `Acoustic` → `Lo-fi` → `Ambient` | `72 → 88` | Sunlit European tree-lined civic plaza |
-| **Đô thị Lịch sử London / Paris** | `s2e05-london-underground`, `s3e04`, `s3e05` | `Muted Grand Piano & Chamber Cello` | `Cổ điển` → `Nhạc điện ảnh` → `Ambient` | `68 → 90` | Vaulted European stone gallery |
-| **Máy ẩn & Hạ tầng Hiện đại** | `s4e01`–`s4e06` (Xưởng nước, Lưới điện, Cầu treo, Sưởi Bắc Âu, Nhà chọc trời, Vòng tuần hoàn nước) | Chuyên biệt theo từng tập (`Lute & Flute`, `Analog Synth & Piano`, `Solo Violin & Piano`, `Nordic Felt Piano & Cello`, `Marimba & Felt Piano`) | `Nhạc dân gian` / `Điện tử` / `Nhạc điện ảnh` / `Cổ điển` / `Lo-fi` → `Ambient` | `64 → 96` | Riêng từng công trình |
+| **Đô thị Lịch sử London / Paris** | `s2e05-london-underground`, `s3e05-paris-haussmann-underground` | `Muted Grand Piano & Chamber Cello` | `Cổ điển` → `Nhạc điện ảnh` → `Ambient` | `68 → 90` | Vaulted European stone gallery |
+| **Đại công trình Đô thị Mỹ (Chicago / Boston)** | `s3e03-chicago-river-reversal`, `s3e04-boston-big-dig` | `Muted Grand Piano & Acoustic Upright Bass` | `Cổ điển` → `Nhạc điện ảnh` → `Ambient` | `70 → 92` | Vaulted brick and steel metropolitan cavern |
+| **Đập Thủy điện Hoover Dam** | `s4e01-hoover-dam-hydro` | `Resonant Solo Cello & Warm Acoustic Guitar` | `Nhạc điện ảnh` → `Nhạc điện ảnh` → `Ambient` | `68 → 94` | Vast sunlit desert canyon concrete dam |
+| **Máy ẩn & Hạ tầng Hiện đại (Mỹ / Âu)** | `s4e02`–`s4e06` (Lưới điện Mỹ–Âu, Cầu Golden Gate, Sưởi Bắc Âu, Nhà chọc trời, Hệ thống nước NYC) | Chuyên biệt theo từng tập (`Analog Synth & Piano`, `Solo Violin & Piano`, `Nordic Felt Piano & Cello`, `Grand Piano & Deep Cello`, `Marimba & Felt Piano`) | `Điện tử` / `Nhạc điện ảnh` / `Cổ điển` / `Lo-fi` → `Ambient` | `64 → 96` | Riêng từng công trình |
 
 ### Hồ cung 5 Vai trò Chương (`actRole`)
 
