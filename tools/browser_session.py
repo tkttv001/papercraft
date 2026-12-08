@@ -61,6 +61,7 @@ _CHROME_LAUNCH_FLAGS: tuple[str, ...] = (
     "--disable-infobars",
     "--disable-save-password-bubble",
     "--window-size=1440,900",
+    "--mute-audio",
 )
 
 _LOCK_ARTIFACT_NAMES: tuple[str, ...] = (

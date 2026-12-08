@@ -64,7 +64,7 @@ python tools/upload_youtube.py --package exports/ep01-carcassonne/youtube-packag
 
 ## 3. Facebook Meta Business Suite Upload (`tools/upload_facebook.py`)
 
-Uses the same `.profiles/life` Chrome CDP session and CDP `DOM.setFileInputFiles` so full 1080p MP4 masters (1.0-1.6 GB) and Reels attach without the 50 MiB sandbox limit:
+Uses the same `.profiles/life` Chrome CDP session and CDP `DOM.setFileInputFiles` so full 1080p MP4 masters (1.0-1.6 GB) and Reels attach without the 50 MiB sandbox limit. Managed Chrome launches always include `--mute-audio` by default so auto-playing preview videos stay silent during background uploads:
 
 ```powershell
 # 1. Sign into Facebook once in .profiles/life and verify Folded Systems Business Suite access

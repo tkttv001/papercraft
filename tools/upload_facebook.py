@@ -246,6 +246,7 @@ def build_chrome_launch_args(
     *,
     visible: bool,
     window_size: str = "1920,1080",
+    mute_audio: bool = True,
 ) -> list[str]:
     """Build Chrome flags matching create-video-headless-ui externalChromeContext."""
     resolved_dir = str(Path(profile_dir).expanduser().resolve())
@@ -266,6 +267,8 @@ def build_chrome_launch_args(
         "--disable-save-password-bubble",
         "--enforce-webrtc-ip-permission-check",
     ]
+    if mute_audio:
+        args.append("--mute-audio")
     if visible:
         args.extend(["--window-position=0,0", "--start-maximized"])
     else:
@@ -424,6 +427,7 @@ def launch_managed_chrome(
     preferred_port: int = DEFAULT_CDP_PORT,
     visible: bool,
     wait_timeout_s: float = 25.0,
+    mute_audio: bool = True,
 ) -> ManagedChromeProcess:
     """Start external system Chrome with explicit visible or hidden window focus policy."""
     abs_profile = Path(profile_dir).expanduser().resolve()
@@ -432,7 +436,7 @@ def launch_managed_chrome(
 
     chrome_exe = resolve_chrome_executable()
     port = _reserve_cdp_port(preferred_port)
-    args = build_chrome_launch_args(abs_profile, port, visible=visible)
+    args = build_chrome_launch_args(abs_profile, port, visible=visible, mute_audio=mute_audio)
 
     pid: int | None = None
     watchdog_pid: int | None = None

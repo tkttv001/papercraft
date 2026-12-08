@@ -179,12 +179,21 @@ class TestUploadFacebookOffline(unittest.TestCase):
     def test_chrome_launch_args_visible_vs_hidden(self) -> None:
         vis_args = upload_facebook.build_chrome_launch_args(Path(r"d:\papercraft\.profiles\life"), 9225, visible=True)
         hid_args = upload_facebook.build_chrome_launch_args(Path(r"d:\papercraft\.profiles\life"), 9225, visible=False)
+        unmuted_args = upload_facebook.build_chrome_launch_args(
+            Path(r"d:\papercraft\.profiles\life"),
+            9225,
+            visible=False,
+            mute_audio=False,
+        )
         self.assertIn("--start-maximized", vis_args)
         self.assertIn("--window-position=0,0", vis_args)
         self.assertNotIn("--start-minimized", vis_args)
         self.assertNotIn("--start-maximized", hid_args)
         self.assertIn("--disable-blink-features=AutomationControlled", hid_args)
         self.assertIn("--disable-background-timer-throttling", hid_args)
+        self.assertIn("--mute-audio", vis_args)
+        self.assertIn("--mute-audio", hid_args)
+        self.assertNotIn("--mute-audio", unmuted_args)
 
     def test_schedule_file_init_and_idempotency(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -1545,5 +1545,10 @@ class TestChannelGuardBilingualScheduleAndPlaylist(unittest.TestCase):
             self.assertEqual(upd_args.update_thumbnail, "AXRdAAckoR8")
 
 
+class TestBrowserSessionLaunchFlags(unittest.TestCase):
+    def test_chrome_launch_flags_mute_audio_by_default(self) -> None:
+        self.assertIn("--mute-audio", browser_session._CHROME_LAUNCH_FLAGS)
+
+
 if __name__ == "__main__":
     unittest.main()
