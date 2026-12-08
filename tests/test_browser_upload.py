@@ -1180,7 +1180,8 @@ class TestChannelGuardBilingualScheduleAndPlaylist(unittest.TestCase):
 
             def evaluate(self, script: str, *args):
                 if "#entity-name" in script:
-                    return {"name": None, "ytcfgId": self._ytcfg_cid}
+                    # Studio's /video/<id>/edit displays the video title in #entity-name.
+                    return {"name": "Some Video Title #shorts", "ytcfgId": self._ytcfg_cid}
                 if "ytcp-playlist-dialog" in script:
                     self._selected_in_dlg = True
                     return "selected"
@@ -1303,9 +1304,15 @@ class TestChannelGuardBilingualScheduleAndPlaylist(unittest.TestCase):
                 def evaluate(self, script: str, *args):
                     if "#entity-name" in script:
                         return {"name": None, "ytcfgId": self._ytcfg_cid}
+                    if "đang tạo phụ đề tự động" in script.lower():
+                        self._gen_polls = getattr(self, "_gen_polls", 0) + 1
+                        return self._gen_polls < 2
                     if "ytve-captions-editor-modal textarea" in script:
                         return self.has_cues
                     return super().evaluate(script, *args)
+
+                def reload(self, **_kwargs) -> None:
+                    self.reloads = getattr(self, "reloads", 0) + 1
 
             ok_pg = _TranslationsPage()
             warn = upload_youtube._upload_and_publish_subtitles_via_translations(
@@ -1313,6 +1320,7 @@ class TestChannelGuardBilingualScheduleAndPlaylist(unittest.TestCase):
             )
             self.assertIsNone(warn)
             self.assertTrue(ok_pg.published)
+            self.assertEqual(getattr(ok_pg, "reloads", 0), 1)
             self.assertEqual(ok_pg.uploaded_srt_paths, [str(srt)])
             self.assertIn("https://studio.youtube.com/video/CjMd2hiWWww/translations", ok_pg.navigated_urls)
 

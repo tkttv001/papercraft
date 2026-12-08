@@ -940,21 +940,26 @@ def _verify_video_route_channel_guard(
             )
 
     cid, cname = _read_studio_channel_snapshot(page)
+    is_video_route = "/video/" in url
+    # On /video/<id>/(edit|translations), Studio's #entity-name shows the video's title
+    # rather than the channel name, so guard checks on video routes rely on channel_id.
+    effective_cname = None if is_video_route else cname
+    effective_target_name = None if (is_video_route or not effective_cname) else job.target_channel_name
     try:
         if cid:
             verify_channel_guard(
                 active_channel_id=cid,
-                active_channel_name=cname,
+                active_channel_name=effective_cname,
                 target_channel_id=job.target_channel_id,
-                target_channel_name=(job.target_channel_name if cname else None),
+                target_channel_name=effective_target_name,
                 forbidden_channel_ids=job.forbidden_channel_ids,
             )
-        elif cname and job.target_channel_name:
+        elif effective_cname and job.target_channel_name:
             expected_name = re.sub(r"\s+", " ", job.target_channel_name.strip()).casefold()
-            actual_name = re.sub(r"\s+", " ", cname.strip()).casefold()
+            actual_name = re.sub(r"\s+", " ", effective_cname.strip()).casefold()
             if actual_name != expected_name:
                 raise ChannelGuardError(
-                    f"Channel Guard BLOCKED at {stage}: active channel name {cname!r} "
+                    f"Channel Guard BLOCKED at {stage}: active channel name {effective_cname!r} "
                     f"does not match target_channel_name={job.target_channel_name!r}."
                 )
     except ChannelGuardError:
@@ -2062,6 +2067,7 @@ def _upload_and_publish_subtitles_via_translations(
     *,
     job: UploadJob,
     debug_dir: Path = DEBUG_DIR,
+    auto_caption_wait_s: float = 210.0,
 ) -> str | None:
     """Upload & publish ``subtitles_path`` via ``/video/<video_id>/translations`` (#m2-editor-button)."""
     if not video_id:
@@ -2070,6 +2076,35 @@ def _upload_and_publish_subtitles_via_translations(
     try:
         tr_url = f"https://studio.youtube.com/video/{video_id}/translations"
         _navigate_studio(page, tr_url)
+
+        # Wait if Studio is still generating automatic captions (~1-3m right after upload)
+        # so #m2-editor-button opens a hydrated editor with #more-actions-menu.
+        auto_deadline = time.monotonic() + max(0.0, auto_caption_wait_s)
+        while time.monotonic() < auto_deadline:
+            _verify_video_route_channel_guard(
+                page,
+                job,
+                stage="before-translations-srt",
+                debug_dir=debug_dir,
+            )
+            try:
+                generating = bool(page.evaluate(
+                    """() => {
+                        const txt = (document.body && document.body.innerText) || "";
+                        return /đang tạo phụ đề tự động|generating automatic captions/i.test(txt);
+                    }"""
+                ))
+            except Exception:
+                generating = False
+            if not generating:
+                break
+            _log(f"Waiting for automatic captions setup on {video_id}/translations before SRT upload ...")
+            page.wait_for_timeout(10_000)
+            try:
+                page.reload(wait_until="domcontentloaded", timeout=25_000)
+                page.wait_for_timeout(2_500)
+            except Exception:
+                pass
 
         # Wait for /translations page controls and enforce Channel Guard.
         m2_re = re.compile(
@@ -2150,9 +2185,9 @@ def _upload_and_publish_subtitles_via_translations(
         page.wait_for_timeout(600)
         upload_re = re.compile(r"upload file|tải tệp lên", flags=re.IGNORECASE)
         if not _click_first_visible([
-            page.locator("tp-yt-paper-item, [role='menuitem'], ytcp-text-menu *").filter(has_text=upload_re).first,
+            page.locator("tp-yt-paper-item, [role='menuitem']").filter(has_text=upload_re).first,
             page.get_by_role("menuitem", name=upload_re).first,
-            page.get_by_text(upload_re).last,
+            page.get_by_text(re.compile(r"^(upload file|tải tệp lên)$", re.IGNORECASE)).last,
         ], timeout_ms=4_000):
             return "Subtitles /translations fallback failed: 'Upload file / Tải tệp lên' menu item not found."
 
