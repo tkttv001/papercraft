@@ -527,10 +527,18 @@
             "ny_local": "2027-01-07T11:30:00-05:00",
             "utc": "2027-01-07T16:30:00Z"
           },
-          "status": "deferred_horizon",
-          "scheduled_at": null,
-          "notes": "Target date 7/1/2027 (2027-01-07T23:30:00+07:00) exceeds Meta scheduling window.",
-          "earliest_schedulable_on": "2026-12-09"
+          "status": "scheduled",
+          "scheduled_at": "2027-01-07T23:30:00+07:00",
+          "notes": null,
+          "earliest_schedulable_on": "2026-12-09",
+          "uploaded_at": "2026-12-11T18:59:53.133012+00:00",
+          "video_size_bytes": 66018280,
+          "date_time_applied": {
+            "prefill_date": "12 December 2026",
+            "applied_date": "7 January 2027",
+            "applied_time": "23:30"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261211T185952Z-s2e01-tokyo-rail-hub-short02-scheduled.png"
         }
       }
     },
@@ -549,10 +557,20 @@
             "ny_local": "2027-01-09T10:00:00-05:00",
             "utc": "2027-01-09T15:00:00Z"
           },
-          "status": "deferred_horizon",
-          "scheduled_at": null,
-          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-09.",
-          "earliest_schedulable_on": "2026-12-11"
+          "status": "scheduled",
+          "scheduled_at": "2027-01-09T22:00:00+07:00",
+          "notes": null,
+          "earliest_schedulable_on": "2026-12-11",
+          "uploaded_at": "2026-12-11T19:06:36.800020+00:00",
+          "video_size_bytes": 1072268117,
+          "thumbnail_uploaded": false,
+          "subtitles_uploaded": false,
+          "date_time_applied": {
+            "prefill_date": "12 December 2026",
+            "applied_date": "9 January 2027",
+            "applied_time": "22:00"
+          },
+          "screenshot": "D:\\papercraft\\.upload-debug\\facebook\\20261211T190636Z-s2e02-rotterdam-port-main-scheduled.png"
         },
         "short01": {
           "type": "reel_9x16",
@@ -565,7 +583,7 @@
           },
           "status": "deferred_horizon",
           "scheduled_at": null,
-          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-09.",
+          "notes": "Target date 10/1/2027 (2027-01-10T23:30:00+07:00) exceeds Meta scheduling window.",
           "earliest_schedulable_on": "2026-12-12"
         },
         "short02": {
@@ -579,8 +597,487 @@
           },
           "status": "deferred_horizon",
           "scheduled_at": null,
-          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-09.",
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
           "earliest_schedulable_on": "2026-12-13"
+        }
+      }
+    },
+    {
+      "id": "s2e03-us-interstate-interchange",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 9,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How America's 4-Level Highway Interchanges Prevent Gridlock",
+          "filename": "s2e03-us-interstate-interchange-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-12T23:00:00+07:00",
+            "ny_local": "2027-01-12T11:00:00-05:00",
+            "utc": "2027-01-12T16:00:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
+          "earliest_schedulable_on": "2026-12-14"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "Why America Built 4-Level Highway Stacks Instead of Cloverleafs",
+          "filename": "short01-four-level-stack-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-13T23:30:00+07:00",
+            "ny_local": "2027-01-13T11:30:00-05:00",
+            "utc": "2027-01-13T16:30:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
+          "earliest_schedulable_on": "2026-12-15"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Highway Ramp Meters & Zipper Lanes Kill Gridlock",
+          "filename": "short02-ramp-meters-zipper-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-14T23:30:00+07:00",
+            "ny_local": "2027-01-14T11:30:00-05:00",
+            "utc": "2027-01-14T16:30:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
+          "earliest_schedulable_on": "2026-12-16"
+        }
+      }
+    },
+    {
+      "id": "s2e04-alpine-base-tunnel",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 10,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How Engineers Carve High-Speed Rail Tunnels Under the Alps",
+          "filename": "s2e04-alpine-base-tunnel-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-16T22:00:00+07:00",
+            "ny_local": "2027-01-16T10:00:00-05:00",
+            "utc": "2027-01-16T15:00:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
+          "earliest_schedulable_on": "2026-12-18"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "Why Engineers Dug 57km Flat Under the Alps Instead of Over",
+          "filename": "short01-flat-base-vs-spiral-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-17T23:30:00+07:00",
+            "ny_local": "2027-01-17T11:30:00-05:00",
+            "utc": "2027-01-17T16:30:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
+          "earliest_schedulable_on": "2026-12-19"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Cross-Ducts Stop High-Speed Tunnel Trains From Shattering Glass",
+          "filename": "short02-tunnel-piston-pressure-relief-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-18T23:30:00+07:00",
+            "ny_local": "2027-01-18T11:30:00-05:00",
+            "utc": "2027-01-18T16:30:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
+          "earliest_schedulable_on": "2026-12-20"
+        }
+      }
+    },
+    {
+      "id": "s2e05-london-underground",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 11,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How the London Underground Keeps 5 Million Daily Riders Moving",
+          "filename": "s2e05-london-underground-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-19T23:00:00+07:00",
+            "ny_local": "2027-01-19T11:00:00-05:00",
+            "utc": "2027-01-19T16:00:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
+          "earliest_schedulable_on": "2026-12-21"
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "Why London Underground Stations Are Built on Underground Hills",
+          "filename": "short01-gravity-station-humps-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-20T23:30:00+07:00",
+            "ny_local": "2027-01-20T11:30:00-05:00",
+            "utc": "2027-01-20T16:30:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
+          "earliest_schedulable_on": "2026-12-22"
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How London Runs 36 Subway Trains an Hour Through One Dark Pipe",
+          "filename": "short02-tube-signaling-block-loops-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-21T23:30:00+07:00",
+            "ny_local": "2027-01-21T11:30:00-05:00",
+            "utc": "2027-01-21T16:30:00Z"
+          },
+          "status": "deferred_horizon",
+          "scheduled_at": null,
+          "notes": "Exceeds Meta 29-day schedule horizon from 2026-12-12.",
+          "earliest_schedulable_on": "2026-12-23"
+        }
+      }
+    },
+    {
+      "id": "s2e06-atlanta-mega-airport",
+      "series_id": "s2",
+      "playlist_name": "Series 2: Global Arteries",
+      "episode_index": 12,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How Atlanta's Mega-Airport Turns 2,000 Flights Around Daily",
+          "filename": "s2e06-atlanta-mega-airport-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-23T22:00:00+07:00",
+            "ny_local": "2027-01-23T10:00:00-05:00",
+            "utc": "2027-01-23T15:00:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "Why Atlanta's 5 Busy Runways Never Cross Each Other",
+          "filename": "short01-five-parallel-runways-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-24T23:30:00+07:00",
+            "ny_local": "2027-01-24T11:30:00-05:00",
+            "utc": "2027-01-24T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Atlanta Turns 2,000 Jets Around in Just 45 Minutes",
+          "filename": "short02-plane-train-45min-turnaround-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-25T23:30:00+07:00",
+            "ny_local": "2027-01-25T11:30:00-05:00",
+            "utc": "2027-01-25T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        }
+      }
+    },
+    {
+      "id": "s3e01-barcelona-superblocks",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 13,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How Barcelona's Superblocks Reclaimed Streets From Traffic",
+          "filename": "s3e01-barcelona-superblocks-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-26T23:00:00+07:00",
+            "ny_local": "2027-01-26T11:00:00-05:00",
+            "utc": "2027-01-26T16:00:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "How Barcelona Kills Cut-Through Traffic Without Dead Ends",
+          "filename": "short01-loop-geometry-trick-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-27T23:30:00+07:00",
+            "ny_local": "2027-01-27T11:30:00-05:00",
+            "utc": "2027-01-27T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "The 1859 Street Corner Trick Behind Barcelona's Plazas",
+          "filename": "short02-reclaimed-chamfer-plazas-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-28T23:30:00+07:00",
+            "ny_local": "2027-01-28T11:30:00-05:00",
+            "utc": "2027-01-28T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        }
+      }
+    },
+    {
+      "id": "s3e02-amsterdam-bike-grid",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 14,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How Amsterdam Engineered Cities Around Bikes Instead of Cars",
+          "filename": "s3e02-amsterdam-bike-grid-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-30T22:00:00+07:00",
+            "ny_local": "2027-01-30T10:00:00-05:00",
+            "utc": "2027-01-30T15:00:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "The 5-Meter Curb Trick That Makes Dutch Roundabouts Safe",
+          "filename": "short01-dutch-roundabout-geometry-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-01-31T23:30:00+07:00",
+            "ny_local": "2027-01-31T11:30:00-05:00",
+            "utc": "2027-01-31T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "Why Amsterdam Built a 7,000-Bike Garage Underwater",
+          "filename": "short02-underwater-bike-garage-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-01T23:30:00+07:00",
+            "ny_local": "2027-02-01T11:30:00-05:00",
+            "utc": "2027-02-01T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        }
+      }
+    },
+    {
+      "id": "s3e03-chicago-river-reversal",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 15,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How Chicago Lifted Its Entire City and Reversed a River",
+          "filename": "s3e03-chicago-river-reversal-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-02T23:00:00+07:00",
+            "ny_local": "2027-02-02T11:00:00-05:00",
+            "utc": "2027-02-02T16:00:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "How Chicago Lifted Entire Brick Blocks 10 Feet With Screw-Jacks",
+          "filename": "short01-screw-jack-city-lift-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-03T23:30:00+07:00",
+            "ny_local": "2027-02-03T11:30:00-05:00",
+            "utc": "2027-02-03T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Engineers Made the Chicago River Flow Backward",
+          "filename": "short02-reversed-chicago-river-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-04T23:30:00+07:00",
+            "ny_local": "2027-02-04T11:30:00-05:00",
+            "utc": "2027-02-04T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        }
+      }
+    },
+    {
+      "id": "s3e04-boston-big-dig",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 16,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "How Boston Buried an 8-Lane Highway Under a Living City",
+          "filename": "s3e04-boston-big-dig-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-06T22:00:00+07:00",
+            "ny_local": "2027-02-06T10:00:00-05:00",
+            "utc": "2027-02-06T15:00:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "How Boston Built an 8-Lane Tunnel Directly Under Live Traffic",
+          "filename": "short01-slurry-wall-underpinning-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-07T23:30:00+07:00",
+            "ny_local": "2027-02-07T11:30:00-05:00",
+            "utc": "2027-02-07T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Boston Froze Mud Into Rock to Push Tunnels Under Trains",
+          "filename": "short02-zakim-tunnel-jacking-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-08T23:30:00+07:00",
+            "ny_local": "2027-02-08T11:30:00-05:00",
+            "utc": "2027-02-08T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        }
+      }
+    },
+    {
+      "id": "s3e05-paris-haussmann-underground",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 17,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "The Hidden Underground Machine Beneath Haussmann's Paris",
+          "filename": "s3e05-paris-haussmann-underground-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-09T23:00:00+07:00",
+            "ny_local": "2027-02-09T11:00:00-05:00",
+            "utc": "2027-02-09T16:00:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "Why Every Paris Sewer Was Built Big Enough to Walk Through",
+          "filename": "short01-walkable-sewer-gallery-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-10T23:30:00+07:00",
+            "ny_local": "2027-02-10T11:30:00-05:00",
+            "utc": "2027-02-10T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Haussmann Rewired Paris With Diagonal Boulevards and Secret Tunnels",
+          "filename": "short02-star-boulevard-underground-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-11T23:30:00+07:00",
+            "ny_local": "2027-02-11T11:30:00-05:00",
+            "utc": "2027-02-11T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        }
+      }
+    },
+    {
+      "id": "s3e06-tokyo-flood-cathedral",
+      "series_id": "s3",
+      "playlist_name": "Series 3: Urban Blueprints",
+      "episode_index": 18,
+      "assets": {
+        "main": {
+          "type": "video_16x9",
+          "title": "Inside Tokyo's Giant Underground Flood-Control Cathedral",
+          "filename": "s3e06-tokyo-flood-cathedral-1080p.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-13T22:00:00+07:00",
+            "ny_local": "2027-02-13T10:00:00-05:00",
+            "utc": "2027-02-13T15:00:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short01": {
+          "type": "reel_9x16",
+          "title": "Why Tokyo Dug 5 Skyscraper-Deep Concrete Holes Under Suburbs",
+          "filename": "short01-tokyo-drop-shafts-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-14T23:30:00+07:00",
+            "ny_local": "2027-02-14T11:30:00-05:00",
+            "utc": "2027-02-14T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
+        },
+        "short02": {
+          "type": "reel_9x16",
+          "title": "How Jet Engines Drain 200 Tons of Floodwater a Second Under Tokyo",
+          "filename": "short02-cathedral-turbine-pumps-9x16.mp4",
+          "target_publish": {
+            "vn_local": "2027-02-15T23:30:00+07:00",
+            "ny_local": "2027-02-15T11:30:00-05:00",
+            "utc": "2027-02-15T16:30:00Z"
+          },
+          "status": "pending",
+          "scheduled_at": null,
+          "notes": null
         }
       }
     }
