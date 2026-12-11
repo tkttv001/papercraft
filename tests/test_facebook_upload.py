@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -537,6 +538,636 @@ class TestUploadFacebookOffline(unittest.TestCase):
         self.assertIsNotNone(pat.search("Uploading media"))
         self.assertIsNotNone(pat.search("Processing..."))
         self.assertIsNotNone(pat.search("Uploading 42%"))
+
+    def test_incremental_sync_adds_new_episodes_preserving_deleted_and_partial_exports(self) -> None:
+        def _write_pkg_and_media(
+            exports_dir: Path,
+            ep_id: str,
+            main_title: str,
+            *,
+            create_assets: tuple[str, ...] = ("main", "short01", "short02"),
+        ) -> None:
+            ep_dir = exports_dir / ep_id
+            ep_dir.mkdir(parents=True, exist_ok=True)
+            if "main" in create_assets:
+                (ep_dir / f"{ep_id}-1080p.mp4").write_bytes(b"main-mp4")
+                (ep_dir / f"{ep_id}.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n", encoding="utf-8")
+                (ep_dir / "thumbnail-16x9.jpg").write_bytes(b"jpg-bytes")
+            if "short01" in create_assets:
+                (ep_dir / f"short01-{ep_id}-9x16.mp4").write_bytes(b"s1-mp4")
+            if "short02" in create_assets:
+                (ep_dir / f"short02-{ep_id}-9x16.mp4").write_bytes(b"s2-mp4")
+            pkg_text = f"""# YouTube Publishing Package: *Folded Systems* ({ep_id})
+
+- **16:9 Master (`1920x1080 / 24fps`):** `output/{ep_id}-1080p.mp4`
+- **Subtitles:** `output/{ep_id}.srt`
+- **Thumbnail:** `output/thumbnail-16x9.jpg`
+
+## 1. High-CTR English Title Options (< 65 chars)
+
+1. **{main_title}** *(50 chars)*
+
+## 2. SEO Documentary Description (Copy-Paste Ready)
+
+```text
+Documentary description for {ep_id}.
+
+#FoldedSystems
+```
+
+## 4. English Tags / Keywords
+
+`engineering,folded systems,{ep_id}`
+
+## 6. YouTube Shorts Subscriber Funnel Checklist
+
+1. **Short 01 (`output/short01-{ep_id}-9x16.mp4` — 40.0s):**
+   - **Title:** `{main_title} Short 1 #shorts`
+   - **Description:** `Short 1 clip for {ep_id}. Watch the full documentary in Related Video. #FoldedSystems #Shorts`
+2. **Short 02 (`output/short02-{ep_id}-9x16.mp4` — 40.0s):**
+   - **Title:** `{main_title} Short 2 #shorts`
+   - **Caption:** `Short 2 clip for {ep_id}.`
+
+## 7. Policy & Compliance Pre-Flight (Checked)
+
+- [x] **Audience Setting:** Explicitly mark **"No, it's not 'Made for Kids'"**
+"""
+            (ep_dir / "youtube-package.md").write_text(pkg_text, encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            exports_dir = root / "exports"
+            yt_sched_path = root / "schedule.json"
+            fb_sched_path = root / "facebook_schedule.json"
+
+            # s1e01 folder is completely DELETED from exports/ (already scheduled & cleaned)
+            # s2e01 has ONLY short02 + youtube-package.md on disk (main & short01 deleted after upload)
+            _write_pkg_and_media(
+                exports_dir,
+                "s2e01-tokyo-rail-hub",
+                "How Tokyo's Rail Hub Moves 3.5M People",
+                create_assets=("short02",),
+            )
+            # Newly exported episodes s2e03, s2e04, s2e05 (plus forbidden ep01-carcassonne)
+            _write_pkg_and_media(
+                exports_dir,
+                "s2e03-us-interstate-interchange",
+                "How America's 4-Level Highway Interchanges Prevent Gridlock",
+            )
+            _write_pkg_and_media(
+                exports_dir,
+                "s2e04-alpine-base-tunnel",
+                "How Engineers Carve High-Speed Rail Tunnels Under the Alps",
+            )
+            _write_pkg_and_media(
+                exports_dir,
+                "s2e05-london-underground",
+                "How the London Underground Keeps 5 Million Daily Riders Moving",
+            )
+            _write_pkg_and_media(
+                exports_dir,
+                "ep01-carcassonne",
+                "Forbidden Local Episode",
+            )
+
+            yt_sched_path.write_text(
+                json.dumps(
+                    {
+                        "channel": {"id": "UCzLFJDQ5Dj5JI7cGbm5NWwQ", "name": "Folded Systems"},
+                        "episodes": [
+                            {
+                                "id": "ep01-carcassonne",
+                                "series_id": "s0",
+                                "playlist_name": "Local",
+                                "episode_index": 0,
+                                "publish_main": {"vn_local": "2026-12-09T23:00:00+07:00"},
+                                "publish_short01": {"vn_local": "2026-12-09T23:30:00+07:00"},
+                                "publish_short02": {"vn_local": "2026-12-09T23:45:00+07:00"},
+                            },
+                            {
+                                "id": "s1e01-roman-aqueduct",
+                                "series_id": "s1",
+                                "playlist_name": "Series 1: Hydraulic Wonders",
+                                "episode_index": 1,
+                                "publish_main": {"vn_local": "2026-12-10T23:00:00+07:00"},
+                                "publish_short01": {"vn_local": "2026-12-11T23:30:00+07:00"},
+                                "publish_short02": {"vn_local": "2026-12-13T23:30:00+07:00"},
+                            },
+                            {
+                                "id": "s2e01-tokyo-rail-hub",
+                                "series_id": "s2",
+                                "playlist_name": "Series 2: Global Arteries",
+                                "episode_index": 7,
+                                "publish_main": {"vn_local": "2027-01-05T23:00:00+07:00"},
+                                "publish_short01": {"vn_local": "2027-01-06T23:30:00+07:00"},
+                                "publish_short02": {"vn_local": "2027-01-07T23:30:00+07:00"},
+                            },
+                            {
+                                "id": "s2e03-us-interstate-interchange",
+                                "series_id": "s2",
+                                "playlist_name": "Series 2: Global Arteries",
+                                "episode_index": 9,
+                                "publish_main": {"vn_local": "2027-01-12T23:00:00+07:00"},
+                                "publish_short01": {"vn_local": "2027-01-13T23:30:00+07:00"},
+                                "publish_short02": {"vn_local": "2027-01-14T23:30:00+07:00"},
+                            },
+                            {
+                                "id": "s2e04-alpine-base-tunnel",
+                                "series_id": "s2",
+                                "playlist_name": "Series 2: Global Arteries",
+                                "episode_index": 10,
+                                "publish_main": {"vn_local": "2027-01-16T22:00:00+07:00"},
+                                "publish_short01": {"vn_local": "2027-01-17T23:30:00+07:00"},
+                                "publish_short02": {"vn_local": "2027-01-18T23:30:00+07:00"},
+                            },
+                            {
+                                "id": "s2e05-london-underground",
+                                "series_id": "s2",
+                                "playlist_name": "Series 2: Global Arteries",
+                                "episode_index": 11,
+                                "publish_main": {"vn_local": "2027-01-19T23:00:00+07:00"},
+                                "publish_short01": {"vn_local": "2027-01-20T23:30:00+07:00"},
+                                "publish_short02": {"vn_local": "2027-01-21T23:30:00+07:00"},
+                            },
+                            {
+                                "id": "s2e06-atlanta-mega-airport",
+                                "series_id": "s2",
+                                "playlist_name": "Series 2: Global Arteries",
+                                "episode_index": 12,
+                                "publish_main": {"vn_local": "2027-01-23T22:00:00+07:00"},
+                                "publish_short01": {"vn_local": "2027-01-24T23:30:00+07:00"},
+                                "publish_short02": {"vn_local": "2027-01-25T23:30:00+07:00"},
+                            },
+                        ],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+
+            existing_fb = {
+                "page": {
+                    "name": "Folded Systems",
+                    "asset_id": "1484190744782083",
+                    "bio": "Custom preserved bio",
+                    "branding_verified": {"avatar": True, "banner": True},
+                },
+                "excluded_episodes": ["ep01-carcassonne"],
+                "episodes": [
+                    {
+                        "id": "s1e01-roman-aqueduct",
+                        "series_id": "s1",
+                        "playlist_name": "Series 1: Hydraulic Wonders",
+                        "episode_index": 1,
+                        "assets": {
+                            "main": {
+                                "type": "video_16x9",
+                                "title": "How Roman Aqueducts Moved Millions of Liters With Zero Pumps",
+                                "filename": "s1e01-roman-aqueduct-1080p.mp4",
+                                "target_publish": {"vn_local": "2026-12-10T23:00:00+07:00"},
+                                "status": "scheduled",
+                                "scheduled_at": "2026-12-10T23:00:00+07:00",
+                                "notes": None,
+                                "screenshot": "D:\\papercraft\\.upload-debug\\s1e01-main.png",
+                            },
+                            "short01": {
+                                "type": "reel_9x16",
+                                "title": "Slope Short",
+                                "filename": "short01.mp4",
+                                "target_publish": {"vn_local": "2026-12-11T23:30:00+07:00"},
+                                "status": "scheduled",
+                                "scheduled_at": "2026-12-11T23:30:00+07:00",
+                                "notes": None,
+                            },
+                            "short02": {
+                                "type": "reel_9x16",
+                                "title": "Basin Short",
+                                "filename": "short02.mp4",
+                                "target_publish": {"vn_local": "2026-12-13T23:30:00+07:00"},
+                                "status": "scheduled",
+                                "scheduled_at": "2026-12-13T23:30:00+07:00",
+                                "notes": None,
+                            },
+                        },
+                    },
+                    {
+                        "id": "s2e01-tokyo-rail-hub",
+                        "series_id": "s2",
+                        "playlist_name": "Series 2: Global Arteries",
+                        "episode_index": 7,
+                        "assets": {
+                            "main": {
+                                "type": "video_16x9",
+                                "title": "Tokyo Main",
+                                "filename": "s2e01-tokyo-rail-hub-1080p.mp4",
+                                "target_publish": {"vn_local": "2027-01-05T23:00:00+07:00"},
+                                "status": "scheduled",
+                                "scheduled_at": "2027-01-05T23:00:00+07:00",
+                                "notes": None,
+                            },
+                            "short01": {
+                                "type": "reel_9x16",
+                                "title": "Tokyo Short 1",
+                                "filename": "short01.mp4",
+                                "target_publish": {"vn_local": "2027-01-06T23:30:00+07:00"},
+                                "status": "scheduled",
+                                "scheduled_at": "2027-01-06T23:30:00+07:00",
+                                "notes": None,
+                            },
+                            "short02": {
+                                "type": "reel_9x16",
+                                "title": "Tokyo Short 2",
+                                "filename": "short02-s2e01-tokyo-rail-hub-9x16.mp4",
+                                "target_publish": {"vn_local": "2027-01-07T23:30:00+07:00"},
+                                "status": "deferred_horizon",
+                                "scheduled_at": None,
+                                "notes": "Previously deferred",
+                                "earliest_schedulable_on": "2026-12-09",
+                            },
+                        },
+                    },
+                ],
+            }
+            fb_sched_path.write_text(json.dumps(existing_fb, indent=2), encoding="utf-8")
+
+            synced = upload_facebook.ensure_facebook_schedule_file(
+                fb_sched_path, yt_sched_path, exports_dir
+            )
+
+            # Page branding metadata & excluded_episodes preserved untouched
+            self.assertEqual(synced["page"]["bio"], "Custom preserved bio")
+            self.assertEqual(synced["page"]["branding_verified"], {"avatar": True, "banner": True})
+            self.assertEqual(synced["excluded_episodes"], ["ep01-carcassonne"])
+
+            # Episodes in exact schedule order; s2e06 (not exported) & ep01-carcassonne (forbidden) skipped
+            ep_ids = [ep["id"] for ep in synced["episodes"]]
+            self.assertEqual(
+                ep_ids,
+                [
+                    "s1e01-roman-aqueduct",
+                    "s2e01-tokyo-rail-hub",
+                    "s2e03-us-interstate-interchange",
+                    "s2e04-alpine-base-tunnel",
+                    "s2e05-london-underground",
+                ],
+            )
+
+            # Existing scheduled s1e01 & partial-cleaned s2e01 preserved untouched
+            s1e01 = synced["episodes"][0]
+            self.assertEqual(s1e01["assets"]["main"]["status"], "scheduled")
+            self.assertEqual(s1e01["assets"]["main"]["screenshot"], "D:\\papercraft\\.upload-debug\\s1e01-main.png")
+            s2e01 = synced["episodes"][1]
+            self.assertEqual(s2e01["assets"]["main"]["status"], "scheduled")
+            self.assertEqual(s2e01["assets"]["short01"]["status"], "scheduled")
+            self.assertEqual(s2e01["assets"]["short02"]["status"], "deferred_horizon")
+            self.assertEqual(s2e01["assets"]["short02"]["earliest_schedulable_on"], "2026-12-09")
+
+            # Newly synced s2e03..s2e05 initialized cleanly as pending
+            s2e03 = synced["episodes"][2]
+            self.assertEqual(s2e03["assets"]["main"]["status"], "pending")
+            self.assertEqual(s2e03["assets"]["main"]["type"], "video_16x9")
+            self.assertEqual(s2e03["assets"]["short01"]["type"], "reel_9x16")
+            self.assertEqual(s2e03["assets"]["short02"]["target_publish"]["vn_local"], "2027-01-14T23:30:00+07:00")
+
+            # Second sync with no changes must NOT rewrite the file
+            with mock.patch.object(upload_facebook, "atomic_write_json") as write_mock:
+                upload_facebook.ensure_facebook_schedule_file(
+                    fb_sched_path, yt_sched_path, exports_dir
+                )
+                write_mock.assert_not_called()
+
+            # collect_pending_jobs skips scheduled s1e01 & s2e01/main,short01 without touching deleted files
+            pending = upload_facebook.collect_pending_jobs(
+                exports_dir=exports_dir,
+                yt_schedule_path=yt_sched_path,
+                fb_schedule_path=fb_sched_path,
+            )
+            self.assertEqual(
+                [(j.episode_id, j.asset) for j in pending],
+                [
+                    ("s2e01-tokyo-rail-hub", "short02"),
+                    ("s2e03-us-interstate-interchange", "main"),
+                    ("s2e03-us-interstate-interchange", "short01"),
+                    ("s2e03-us-interstate-interchange", "short02"),
+                    ("s2e04-alpine-base-tunnel", "main"),
+                    ("s2e04-alpine-base-tunnel", "short01"),
+                    ("s2e04-alpine-base-tunnel", "short02"),
+                    ("s2e05-london-underground", "main"),
+                    ("s2e05-london-underground", "short01"),
+                    ("s2e05-london-underground", "short02"),
+                ],
+            )
+
+            # Explicit forbidden episode in collect_pending_jobs fails fast
+            with self.assertRaises(upload_facebook.ForbiddenEpisodeError):
+                upload_facebook.collect_pending_jobs(
+                    episode_ids=["ep01-carcassonne"],
+                    exports_dir=exports_dir,
+                    yt_schedule_path=yt_sched_path,
+                    fb_schedule_path=fb_sched_path,
+                )
+
+    def test_incremental_sync_backfills_missing_asset_and_fails_fast_on_bad_package(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            exports_dir, yt_sched, fb_sched = _make_episode_tree(root)
+
+            # Simulate existing episode where main & short01 are scheduled (and deleted from disk),
+            # while short02 was missing from facebook_schedule.json and still exists on disk.
+            ep_dir = exports_dir / "s1e02-panama-canal"
+            (ep_dir / "s1e02-panama-canal-1080p.mp4").unlink()
+            (ep_dir / "short01-gravity-locks-9x16.mp4").unlink()
+
+            fb_sched.write_text(
+                json.dumps(
+                    {
+                        "page": {"name": "Folded Systems"},
+                        "excluded_episodes": ["ep01-carcassonne"],
+                        "episodes": [
+                            {
+                                "id": "s1e02-panama-canal",
+                                "series_id": "s1",
+                                "playlist_name": "Series 1: Hydraulic Wonders",
+                                "episode_index": 2,
+                                "assets": {
+                                    "main": {
+                                        "type": "video_16x9",
+                                        "title": "Main",
+                                        "filename": "s1e02-panama-canal-1080p.mp4",
+                                        "target_publish": {"vn_local": "2026-12-15T23:00:00+07:00"},
+                                        "status": "scheduled",
+                                        "scheduled_at": "2026-12-15T23:00:00+07:00",
+                                        "notes": None,
+                                    },
+                                    "short01": {
+                                        "type": "reel_9x16",
+                                        "title": "Short 1",
+                                        "filename": "short01-gravity-locks-9x16.mp4",
+                                        "target_publish": {"vn_local": "2026-12-16T23:30:00+07:00"},
+                                        "status": "scheduled",
+                                        "scheduled_at": "2026-12-16T23:30:00+07:00",
+                                        "notes": None,
+                                    },
+                                },
+                            }
+                        ],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+
+            synced = upload_facebook.ensure_facebook_schedule_file(fb_sched, yt_sched, exports_dir)
+            assets = synced["episodes"][0]["assets"]
+            self.assertEqual(list(assets.keys()), ["main", "short01", "short02"])
+            self.assertEqual(assets["main"]["status"], "scheduled")
+            self.assertEqual(assets["short01"]["status"], "scheduled")
+            self.assertEqual(assets["short02"]["status"], "pending")
+            self.assertEqual(assets["short02"]["filename"], "short02-mule-locomotives-9x16.mp4")
+
+            # Adding a newly exported episode with missing MP4 must fail fast without corrupting fb_sched
+            before_bytes = fb_sched.read_text(encoding="utf-8")
+            yt_data = json.loads(yt_sched.read_text(encoding="utf-8"))
+            yt_data["episodes"].append(
+                {
+                    "id": "s2e03-broken-export",
+                    "series_id": "s2",
+                    "playlist_name": "Series 2: Global Arteries",
+                    "episode_index": 9,
+                    "publish_main": {"vn_local": "2027-01-12T23:00:00+07:00"},
+                    "publish_short01": {"vn_local": "2027-01-13T23:30:00+07:00"},
+                    "publish_short02": {"vn_local": "2027-01-14T23:30:00+07:00"},
+                }
+            )
+            yt_sched.write_text(json.dumps(yt_data, indent=2), encoding="utf-8")
+            broken_dir = exports_dir / "s2e03-broken-export"
+            broken_dir.mkdir(parents=True, exist_ok=True)
+            (broken_dir / "youtube-package.md").write_text(SAMPLE_FB_PACKAGE_MD, encoding="utf-8")
+
+            with self.assertRaises(FileNotFoundError):
+                upload_facebook.ensure_facebook_schedule_file(fb_sched, yt_sched, exports_dir)
+            self.assertEqual(fb_sched.read_text(encoding="utf-8"), before_bytes)
+
+    def test_horizon_precheck_defers_without_launching_chrome(self) -> None:
+        ref_now = datetime(2026, 12, 12, 2, 0, tzinfo=TZ_VN)
+
+        # Boundary checks: day 29 (2027-01-10) is eligible; day 30 (2027-01-11) is deferred
+        self.assertIsNone(
+            upload_facebook.evaluate_schedule_horizon("2027-01-10T23:30:00+07:00", now_vn=ref_now)
+        )
+        day30 = upload_facebook.evaluate_schedule_horizon("2027-01-11T23:30:00+07:00", now_vn=ref_now)
+        self.assertIsNotNone(day30)
+        assert day30 is not None
+        self.assertEqual(day30["status"], "deferred_horizon")
+        self.assertEqual(day30["earliest_schedulable_on"], "2026-12-13")
+        self.assertIsNone(day30["scheduled_at"])
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            exports_dir = root / "exports"
+            yt_sched = root / "schedule.json"
+            fb_sched = root / "facebook_schedule.json"
+
+            far_episodes = [
+                (
+                    "s2e03-us-interstate-interchange",
+                    9,
+                    "2027-01-12T23:00:00+07:00",
+                    "2027-01-13T23:30:00+07:00",
+                    "2027-01-14T23:30:00+07:00",
+                ),
+                (
+                    "s2e04-alpine-base-tunnel",
+                    10,
+                    "2027-01-16T22:00:00+07:00",
+                    "2027-01-17T23:30:00+07:00",
+                    "2027-01-18T23:30:00+07:00",
+                ),
+                (
+                    "s2e05-london-underground",
+                    11,
+                    "2027-01-19T23:00:00+07:00",
+                    "2027-01-20T23:30:00+07:00",
+                    "2027-01-21T23:30:00+07:00",
+                ),
+            ]
+            yt_eps = []
+            for ep_id, idx, t_main, t_s1, t_s2 in far_episodes:
+                ep_dir = exports_dir / ep_id
+                ep_dir.mkdir(parents=True, exist_ok=True)
+                for fname in (
+                    "s1e02-panama-canal-1080p.mp4",
+                    "s1e02-panama-canal.srt",
+                    "thumbnail-16x9.jpg",
+                    "short01-gravity-locks-9x16.mp4",
+                    "short02-mule-locomotives-9x16.mp4",
+                ):
+                    (ep_dir / fname).write_bytes(b"fixture-media-bytes")
+                (ep_dir / "youtube-package.md").write_text(SAMPLE_FB_PACKAGE_MD, encoding="utf-8")
+                yt_eps.append(
+                    {
+                        "id": ep_id,
+                        "series_id": "s2",
+                        "playlist_name": "Series 2: Global Arteries",
+                        "episode_index": idx,
+                        "publish_main": {"vn_local": t_main},
+                        "publish_short01": {"vn_local": t_s1},
+                        "publish_short02": {"vn_local": t_s2},
+                    }
+                )
+            yt_sched.write_text(
+                json.dumps({"channel": {"id": "UCzLFJDQ5Dj5JI7cGbm5NWwQ"}, "episodes": yt_eps}, indent=2),
+                encoding="utf-8",
+            )
+
+            jobs = upload_facebook.collect_pending_jobs(
+                episode_ids=[e[0] for e in far_episodes],
+                exports_dir=exports_dir,
+                yt_schedule_path=yt_sched,
+                fb_schedule_path=fb_sched,
+            )
+            self.assertEqual(len(jobs), 9)
+
+            with mock.patch.object(upload_facebook, "launch_managed_chrome") as chrome_mock:
+                results = asyncio.run(
+                    upload_facebook.run_jobs_concurrent_async(
+                        jobs,
+                        profile_dir=root / "profile",
+                        port=9225,
+                        fb_schedule_path=fb_sched,
+                        yt_schedule_path=yt_sched,
+                        exports_dir=exports_dir,
+                        reference_now=ref_now,
+                    )
+                )
+                chrome_mock.assert_not_called()
+
+            self.assertEqual(len(results), 9)
+            expected_earliest = {
+                ("s2e03-us-interstate-interchange", "main"): "2026-12-14",
+                ("s2e03-us-interstate-interchange", "short01"): "2026-12-15",
+                ("s2e03-us-interstate-interchange", "short02"): "2026-12-16",
+                ("s2e04-alpine-base-tunnel", "main"): "2026-12-18",
+                ("s2e04-alpine-base-tunnel", "short01"): "2026-12-19",
+                ("s2e04-alpine-base-tunnel", "short02"): "2026-12-20",
+                ("s2e05-london-underground", "main"): "2026-12-21",
+                ("s2e05-london-underground", "short01"): "2026-12-22",
+                ("s2e05-london-underground", "short02"): "2026-12-23",
+            }
+            for item in results:
+                key = (item["episode_id"], item["asset"])
+                self.assertEqual(item["status"], "deferred_horizon")
+                self.assertEqual(item["earliest_schedulable_on"], expected_earliest[key])
+                self.assertIn("2026-12-12", item["notes"])
+
+            saved = json.loads(fb_sched.read_text(encoding="utf-8"))
+            for ep in saved["episodes"]:
+                for asset in ("main", "short01", "short02"):
+                    rec = ep["assets"][asset]
+                    self.assertEqual(rec["status"], "deferred_horizon")
+                    self.assertEqual(rec["earliest_schedulable_on"], expected_earliest[(ep["id"], asset)])
+                    self.assertIsNone(rec["scheduled_at"])
+
+            # Empty job list must also skip Chrome launch
+            with mock.patch.object(upload_facebook, "launch_managed_chrome") as chrome_mock:
+                empty_res = asyncio.run(
+                    upload_facebook.run_jobs_concurrent_async(
+                        [],
+                        profile_dir=root / "profile",
+                        port=9225,
+                        fb_schedule_path=fb_sched,
+                    )
+                )
+                self.assertEqual(empty_res, [])
+                chrome_mock.assert_not_called()
+
+    def test_horizon_precheck_mixed_batch_preserves_order(self) -> None:
+        ref_now = datetime(2026, 12, 12, 2, 0, tzinfo=TZ_VN)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            exports_dir, yt_sched, fb_sched = _make_episode_tree(root)
+            # Adjust schedule so main is eligible (2027-01-10) and short01 exceeds horizon (2027-01-11)
+            yt_data = json.loads(yt_sched.read_text(encoding="utf-8"))
+            yt_data["episodes"][0]["publish_main"] = {"vn_local": "2027-01-10T22:00:00+07:00"}
+            yt_data["episodes"][0]["publish_short01"] = {"vn_local": "2027-01-11T23:30:00+07:00"}
+            yt_data["episodes"][0]["publish_short02"] = {"vn_local": "2027-01-12T23:30:00+07:00"}
+            yt_sched.write_text(json.dumps(yt_data, indent=2), encoding="utf-8")
+
+            jobs = upload_facebook.collect_pending_jobs(
+                assets=("short01", "main"),
+                exports_dir=exports_dir,
+                yt_schedule_path=yt_sched,
+                fb_schedule_path=fb_sched,
+            )
+            self.assertEqual([j.asset for j in jobs], ["short01", "main"])
+
+            class _FakeChrome:
+                cdp_url = "http://127.0.0.1:9999"
+                stopped = False
+
+                def stop(self) -> None:
+                    self.stopped = True
+
+            class _FakeBrowser:
+                contexts = [object()]
+
+                async def close(self) -> None:
+                    return None
+
+            class _FakeChromium:
+                async def connect_over_cdp(self, *_args, **_kwargs):
+                    return _FakeBrowser()
+
+            class _FakePlaywrightMgr:
+                async def __aenter__(self):
+                    return type("_PW", (), {"chromium": _FakeChromium()})()
+
+                async def __aexit__(self, *_args):
+                    return None
+
+            fake_chrome = _FakeChrome()
+            uploaded_assets: list[str] = []
+
+            async def _fake_main_upload(_ctx, job, **_kwargs):
+                uploaded_assets.append(job.asset)
+                return {
+                    "status": "scheduled",
+                    "scheduled_at": job.schedule_at,
+                    "notes": None,
+                }
+
+            fake_async_api = type("_FakeAsyncApi", (), {"async_playwright": lambda: _FakePlaywrightMgr()})
+            with (
+                mock.patch.dict(sys.modules, {"playwright.async_api": fake_async_api}),
+                mock.patch.object(upload_facebook, "launch_managed_chrome", return_value=fake_chrome) as chrome_mock,
+                mock.patch.object(upload_facebook, "_upload_main_video_async", side_effect=_fake_main_upload),
+            ):
+                results = asyncio.run(
+                    upload_facebook.run_jobs_concurrent_async(
+                        jobs,
+                        profile_dir=root / "profile",
+                        port=9225,
+                        fb_schedule_path=fb_sched,
+                        yt_schedule_path=yt_sched,
+                        exports_dir=exports_dir,
+                        reference_now=ref_now,
+                    )
+                )
+
+            chrome_mock.assert_called_once()
+            self.assertTrue(fake_chrome.stopped)
+            self.assertEqual(uploaded_assets, ["main"])
+            # Preserves original jobs order: short01 (deferred) then main (scheduled)
+            self.assertEqual([r["asset"] for r in results], ["short01", "main"])
+            self.assertEqual(results[0]["status"], "deferred_horizon")
+            self.assertEqual(results[0]["earliest_schedulable_on"], "2026-12-13")
+            self.assertEqual(results[1]["status"], "scheduled")
+
+            saved = json.loads(fb_sched.read_text(encoding="utf-8"))
+            ep_assets = saved["episodes"][0]["assets"]
+            self.assertEqual(ep_assets["short01"]["status"], "deferred_horizon")
+            self.assertEqual(ep_assets["short01"]["earliest_schedulable_on"], "2026-12-13")
+            self.assertEqual(ep_assets["main"]["status"], "scheduled")
 
 
 if __name__ == "__main__":

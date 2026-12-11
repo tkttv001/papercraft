@@ -722,6 +722,34 @@ def compute_earliest_schedulable_on(
     return (target_vn.date() - timedelta(days=max_days)).isoformat()
 
 
+def evaluate_schedule_horizon(
+    schedule_at: str | None,
+    *,
+    now_vn: datetime | None = None,
+    max_days: int = META_MAX_SCHEDULE_DAYS,
+) -> dict[str, Any] | None:
+    """Return a `deferred_horizon` patch dict if `schedule_at` exceeds Meta's forward window, else None."""
+    if not schedule_at:
+        return None
+    target_dt = parse_aware_iso(schedule_at)
+    if now_vn is None:
+        ref_now = datetime.now(TZ_VN)
+    elif now_vn.tzinfo is None:
+        ref_now = now_vn.replace(tzinfo=TZ_VN)
+    else:
+        ref_now = now_vn.astimezone(TZ_VN)
+    max_allowed_date = ref_now.date() + timedelta(days=max_days)
+    if target_dt.astimezone(TZ_VN).date() > max_allowed_date:
+        earliest = compute_earliest_schedulable_on(target_dt, max_days=max_days)
+        return {
+            "status": "deferred_horizon",
+            "scheduled_at": None,
+            "earliest_schedulable_on": earliest,
+            "notes": f"Exceeds Meta {max_days}-day schedule horizon from {ref_now.date().isoformat()}.",
+        }
+    return None
+
+
 def infer_date_format(prefill_value: str, reference_now: datetime | None = None) -> tuple[str, str]:
     """Infer Meta date order ('DMY'|'MDY'|'YMD') and separator from a prefilled input string."""
     val = (prefill_value or "").strip()
@@ -823,53 +851,11 @@ def prepare_facebook_subtitles_copy(subtitles_path: Path, ep_id: str, work_dir: 
     return target
 
 
-def ensure_facebook_schedule_file(
-    fb_schedule_path: Path = DEFAULT_FB_SCHEDULE_PATH,
-    yt_schedule_path: Path = DEFAULT_SCHEDULE_PATH,
-    exports_dir: Path = DEFAULT_EXPORTS_DIR,
-) -> dict[str, Any]:
-    """Load or initialize `studio/facebook_schedule.json` cleanly."""
-    if fb_schedule_path.is_file():
-        return json.loads(fb_schedule_path.read_text(encoding="utf-8-sig"))
+_ASSET_ORDER: tuple[str, ...] = ("main", "short01", "short02")
 
-    yt_sched = json.loads(Path(yt_schedule_path).read_text(encoding="utf-8-sig"))
-    episodes_out: list[dict[str, Any]] = []
-    for ep in yt_sched.get("episodes", []):
-        ep_id = str(ep.get("id") or "")
-        if not ep_id or ep_id in FORBIDDEN_EPISODE_IDS:
-            continue
-        pkg = Path(exports_dir) / ep_id / "youtube-package.md"
-        if not pkg.is_file():
-            continue
-        assets_entry: dict[str, Any] = {}
-        for asset in ("main", "short01", "short02"):
-            job = build_facebook_job(
-                ep_id,
-                asset,
-                exports_dir=exports_dir,
-                schedule_path=yt_schedule_path,
-            )
-            slot = ep.get(f"publish_{asset}") or {}
-            assets_entry[asset] = {
-                "type": job.media_kind,
-                "title": job.title,
-                "filename": job.video_path.name,
-                "target_publish": slot,
-                "status": "pending",
-                "scheduled_at": None,
-                "notes": None,
-            }
-        episodes_out.append(
-            {
-                "id": ep_id,
-                "series_id": ep.get("series_id"),
-                "playlist_name": ep.get("playlist_name"),
-                "episode_index": ep.get("episode_index"),
-                "assets": assets_entry,
-            }
-        )
 
-    data: dict[str, Any] = {
+def _default_facebook_schedule_skeleton() -> dict[str, Any]:
+    return {
         "page": {
             "name": DEFAULT_PAGE_NAME,
             "username": DEFAULT_PAGE_USERNAME,
@@ -882,9 +868,148 @@ def ensure_facebook_schedule_file(
             "timezone_ui": "Asia/Ho_Chi_Minh (+07:00)",
         },
         "excluded_episodes": sorted(FORBIDDEN_EPISODE_IDS),
-        "episodes": episodes_out,
+        "episodes": [],
     }
-    atomic_write_json(fb_schedule_path, data)
+
+
+def _build_pending_asset_entry(
+    ep_id: str,
+    asset: str,
+    yt_ep: dict[str, Any],
+    *,
+    exports_dir: Path,
+    yt_schedule_path: Path,
+) -> dict[str, Any]:
+    job = build_facebook_job(
+        ep_id,
+        asset,
+        exports_dir=exports_dir,
+        schedule_path=yt_schedule_path,
+    )
+    slot = yt_ep.get(f"publish_{asset}") or {}
+    return {
+        "type": job.media_kind,
+        "title": job.title,
+        "filename": job.video_path.name,
+        "target_publish": slot,
+        "status": "pending",
+        "scheduled_at": None,
+        "notes": None,
+    }
+
+
+def ensure_facebook_schedule_file(
+    fb_schedule_path: Path = DEFAULT_FB_SCHEDULE_PATH,
+    yt_schedule_path: Path = DEFAULT_SCHEDULE_PATH,
+    exports_dir: Path = DEFAULT_EXPORTS_DIR,
+) -> dict[str, Any]:
+    """Load or initialize `studio/facebook_schedule.json` and incrementally sync new exports.
+
+    Preserves `page`, `excluded_episodes`, and all existing episode/asset statuses and
+    metadata without requiring deleted local media files for already-registered assets.
+    Writes atomically only when creating the file or when new episodes/assets are added.
+    """
+    fb_path = Path(fb_schedule_path)
+    yt_path = Path(yt_schedule_path)
+    exp_dir = Path(exports_dir)
+
+    existed = fb_path.is_file()
+    if existed:
+        data: dict[str, Any] = json.loads(fb_path.read_text(encoding="utf-8-sig"))
+    else:
+        data = _default_facebook_schedule_skeleton()
+
+    if not yt_path.is_file():
+        if existed:
+            return data
+        raise FileNotFoundError(f"YouTube schedule file not found: {yt_path}")
+
+    yt_sched = json.loads(yt_path.read_text(encoding="utf-8-sig"))
+    yt_episodes: list[dict[str, Any]] = list(yt_sched.get("episodes", []))
+
+    excluded_ids: set[str] = set(FORBIDDEN_EPISODE_IDS) | {
+        str(x).strip() for x in data.get("excluded_episodes", []) if x
+    }
+    episodes: list[dict[str, Any]] = list(data.get("episodes", []))
+    existing_by_id: dict[str, dict[str, Any]] = {
+        str(ep.get("id")): ep for ep in episodes if ep.get("id")
+    }
+    schedule_order: dict[str, int] = {
+        str(ep.get("id")): idx for idx, ep in enumerate(yt_episodes) if ep.get("id")
+    }
+
+    changed = not existed
+    for yt_ep in yt_episodes:
+        ep_id = str(yt_ep.get("id") or "").strip()
+        if not ep_id or ep_id in excluded_ids:
+            continue
+
+        existing_ep = existing_by_id.get(ep_id)
+        if existing_ep is not None:
+            existing_assets = existing_ep.get("assets")
+            if not isinstance(existing_assets, dict):
+                existing_assets = {}
+                existing_ep["assets"] = existing_assets
+            missing_assets = [
+                asset for asset in _ASSET_ORDER if not existing_assets.get(asset)
+            ]
+            if not missing_assets:
+                continue
+            pkg = exp_dir / ep_id / "youtube-package.md"
+            if not pkg.is_file():
+                continue
+            for asset in missing_assets:
+                existing_assets[asset] = _build_pending_asset_entry(
+                    ep_id,
+                    asset,
+                    yt_ep,
+                    exports_dir=exp_dir,
+                    yt_schedule_path=yt_path,
+                )
+            ordered_assets: dict[str, Any] = {
+                a: existing_assets[a] for a in _ASSET_ORDER if a in existing_assets
+            }
+            for extra_k, extra_v in existing_assets.items():
+                if extra_k not in ordered_assets:
+                    ordered_assets[extra_k] = extra_v
+            existing_ep["assets"] = ordered_assets
+            changed = True
+            continue
+
+        pkg = exp_dir / ep_id / "youtube-package.md"
+        if not pkg.is_file():
+            continue
+        assets_entry: dict[str, Any] = {}
+        for asset in _ASSET_ORDER:
+            assets_entry[asset] = _build_pending_asset_entry(
+                ep_id,
+                asset,
+                yt_ep,
+                exports_dir=exp_dir,
+                yt_schedule_path=yt_path,
+            )
+        new_ep = {
+            "id": ep_id,
+            "series_id": yt_ep.get("series_id"),
+            "playlist_name": yt_ep.get("playlist_name"),
+            "episode_index": yt_ep.get("episode_index"),
+            "assets": assets_entry,
+        }
+        episodes.append(new_ep)
+        existing_by_id[ep_id] = new_ep
+        changed = True
+
+    if changed:
+        fallback_rank = len(schedule_order)
+        indexed = list(enumerate(episodes))
+        indexed.sort(
+            key=lambda pair: (
+                schedule_order.get(str(pair[1].get("id") or ""), fallback_rank),
+                pair[0],
+            )
+        )
+        data["episodes"] = [ep for _, ep in indexed]
+        atomic_write_json(fb_path, data)
     return data
 
 
@@ -893,16 +1018,40 @@ def record_facebook_asset_result(
     episode_id: str,
     asset: str,
     patch: dict[str, Any],
+    *,
+    yt_schedule_path: Path | None = None,
+    exports_dir: Path | None = None,
 ) -> None:
     """Update a single asset record inside `studio/facebook_schedule.json` atomically."""
-    data = ensure_facebook_schedule_file(fb_schedule_path)
+    fb_path = Path(fb_schedule_path)
+    if fb_path.is_file():
+        data = json.loads(fb_path.read_text(encoding="utf-8-sig"))
+    else:
+        data = ensure_facebook_schedule_file(
+            fb_path,
+            yt_schedule_path or DEFAULT_SCHEDULE_PATH,
+            exports_dir or DEFAULT_EXPORTS_DIR,
+        )
     ep = next((e for e in data.get("episodes", []) if e.get("id") == episode_id), None)
+    if ep is None or asset not in ep.get("assets", {}):
+        should_sync = (
+            yt_schedule_path is not None
+            or exports_dir is not None
+            or fb_path.expanduser().resolve() == DEFAULT_FB_SCHEDULE_PATH.resolve()
+        )
+        if should_sync:
+            data = ensure_facebook_schedule_file(
+                fb_path,
+                yt_schedule_path or DEFAULT_SCHEDULE_PATH,
+                exports_dir or DEFAULT_EXPORTS_DIR,
+            )
+            ep = next((e for e in data.get("episodes", []) if e.get("id") == episode_id), None)
     if ep is None:
         raise KeyError(f"Episode {episode_id!r} not found in {fb_schedule_path}")
     if asset not in ep.get("assets", {}):
         raise KeyError(f"Asset {asset!r} not found for episode {episode_id!r}")
     ep["assets"][asset].update(patch)
-    atomic_write_json(fb_schedule_path, data)
+    atomic_write_json(fb_path, data)
 
 
 # ---------------------------------------------------------------------------
@@ -2671,6 +2820,9 @@ async def run_jobs_concurrent_async(
     max_main_concurrent: int = 1,
     dry_run: bool = False,
     upload_timeout_s: float = DEFAULT_UPLOAD_TIMEOUT_S,
+    yt_schedule_path: Path | None = None,
+    exports_dir: Path | None = None,
+    reference_now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Execute Facebook uploads concurrently across multiple tabs in one hidden Chrome session."""
     if dry_run:
@@ -2684,9 +2836,54 @@ async def run_jobs_concurrent_async(
             for job in jobs
         ]
 
+    if not jobs:
+        return []
+
+    fb_path = Path(fb_schedule_path)
+    if yt_schedule_path is not None or exports_dir is not None or not fb_path.is_file():
+        ensure_facebook_schedule_file(
+            fb_path,
+            yt_schedule_path or DEFAULT_SCHEDULE_PATH,
+            exports_dir or DEFAULT_EXPORTS_DIR,
+        )
+    elif fb_path.expanduser().resolve() == DEFAULT_FB_SCHEDULE_PATH.resolve():
+        ensure_facebook_schedule_file(fb_path, DEFAULT_SCHEDULE_PATH, DEFAULT_EXPORTS_DIR)
+
+    # Pre-check Meta scheduling horizon before launching Chrome so batches where all jobs
+    # exceed the forward window record `deferred_horizon` cleanly without browser startup.
+    pre_results: dict[int, dict[str, Any]] = {}
+    eligible_indexed: list[tuple[int, FacebookUploadJob]] = []
+    if reference_now is None:
+        ref_now = datetime.now(TZ_VN)
+    elif reference_now.tzinfo is None:
+        ref_now = reference_now.replace(tzinfo=TZ_VN)
+    else:
+        ref_now = reference_now.astimezone(TZ_VN)
+
+    for idx, job in enumerate(jobs):
+        horizon_patch = evaluate_schedule_horizon(job.schedule_at, now_vn=ref_now)
+        if horizon_patch is not None:
+            record_facebook_asset_result(
+                fb_path,
+                job.episode_id,
+                job.asset,
+                horizon_patch,
+                yt_schedule_path=yt_schedule_path,
+                exports_dir=exports_dir,
+            )
+            pre_results[idx] = {"episode_id": job.episode_id, "asset": job.asset, **horizon_patch}
+        else:
+            eligible_indexed.append((idx, job))
+
+    if not eligible_indexed:
+        _log(
+            f"All {len(jobs)} job(s) exceed Meta {META_MAX_SCHEDULE_DAYS}-day schedule horizon "
+            f"(as of {ref_now.date().isoformat()}); recorded deferred_horizon without launching Chrome."
+        )
+        return [pre_results[i] for i in range(len(jobs))]
+
     from playwright.async_api import async_playwright
 
-    ensure_facebook_schedule_file(fb_schedule_path)
     chrome = launch_managed_chrome(profile_dir, preferred_port=port, visible=False)
     tab_sem = asyncio.Semaphore(max(1, concurrency))
     main_sem = asyncio.Semaphore(max(1, max_main_concurrent))
@@ -2699,24 +2896,6 @@ async def run_jobs_concurrent_async(
                 context = browser.contexts[0]
 
                 async def _run_one(job: FacebookUploadJob) -> dict[str, Any]:
-                    if job.schedule_at:
-                        target_dt = parse_aware_iso(job.schedule_at)
-                        now_vn = datetime.now(TZ_VN)
-                        max_allowed_dt = (now_vn + timedelta(days=META_MAX_SCHEDULE_DAYS)).replace(
-                            hour=23, minute=59, second=59
-                        )
-                        if target_dt.astimezone(TZ_VN) > max_allowed_dt:
-                            earliest = compute_earliest_schedulable_on(target_dt)
-                            patch = {
-                                "status": "deferred_horizon",
-                                "scheduled_at": None,
-                                "earliest_schedulable_on": earliest,
-                                "notes": f"Exceeds Meta {META_MAX_SCHEDULE_DAYS}-day schedule horizon from {now_vn.date().isoformat()}.",
-                            }
-                            async with state_lock:
-                                record_facebook_asset_result(fb_schedule_path, job.episode_id, job.asset, patch)
-                            return {"episode_id": job.episode_id, "asset": job.asset, **patch}
-
                     async def _execute_job() -> dict[str, Any]:
                         try:
                             if job.media_kind == "video_16x9":
@@ -2735,7 +2914,14 @@ async def run_jobs_concurrent_async(
                                 "notes": str(exc),
                             }
                             async with state_lock:
-                                record_facebook_asset_result(fb_schedule_path, job.episode_id, job.asset, patch)
+                                record_facebook_asset_result(
+                                    fb_path,
+                                    job.episode_id,
+                                    job.asset,
+                                    patch,
+                                    yt_schedule_path=yt_schedule_path,
+                                    exports_dir=exports_dir,
+                                )
                             return {"episode_id": job.episode_id, "asset": job.asset, **patch}
                         except Exception as exc:
                             patch = {
@@ -2743,11 +2929,25 @@ async def run_jobs_concurrent_async(
                                 "notes": f"{type(exc).__name__}: {exc}",
                             }
                             async with state_lock:
-                                record_facebook_asset_result(fb_schedule_path, job.episode_id, job.asset, patch)
+                                record_facebook_asset_result(
+                                    fb_path,
+                                    job.episode_id,
+                                    job.asset,
+                                    patch,
+                                    yt_schedule_path=yt_schedule_path,
+                                    exports_dir=exports_dir,
+                                )
                             raise
 
                         async with state_lock:
-                            record_facebook_asset_result(fb_schedule_path, job.episode_id, job.asset, res)
+                            record_facebook_asset_result(
+                                fb_path,
+                                job.episode_id,
+                                job.asset,
+                                res,
+                                yt_schedule_path=yt_schedule_path,
+                                exports_dir=exports_dir,
+                            )
                         return {"episode_id": job.episode_id, "asset": job.asset, **res}
 
                     if job.media_kind == "video_16x9":
@@ -2758,16 +2958,16 @@ async def run_jobs_concurrent_async(
                         return await _execute_job()
 
                 raw_results = await asyncio.gather(
-                    *(_run_one(j) for j in jobs),
+                    *(_run_one(j) for _, j in eligible_indexed),
                     return_exceptions=True,
                 )
-                results: list[dict[str, Any]] = []
+                merged: dict[int, dict[str, Any]] = dict(pre_results)
                 failures: list[tuple[FacebookUploadJob, BaseException]] = []
-                for job, item in zip(jobs, raw_results):
+                for (idx, job), item in zip(eligible_indexed, raw_results):
                     if isinstance(item, BaseException):
                         failures.append((job, item))
                     else:
-                        results.append(item)
+                        merged[idx] = item
 
                 if failures:
                     for _, exc in failures:
@@ -2780,7 +2980,7 @@ async def run_jobs_concurrent_async(
                     raise RuntimeError(
                         f"{len(failures)} Facebook upload job(s) failed: {summary}"
                     ) from failures[0][1]
-                return results
+                return [merged[i] for i in range(len(jobs))]
             finally:
                 try:
                     await browser.close()
@@ -2800,8 +3000,14 @@ def collect_pending_jobs(
     force: bool = False,
 ) -> list[FacebookUploadJob]:
     """Collect FacebookUploadJobs across episodes, skipping already scheduled assets unless force=True."""
-    fb_sched = ensure_facebook_schedule_file(fb_schedule_path, yt_schedule_path, exports_dir)
     selected_eps = set(episode_ids) if episode_ids else None
+    if selected_eps:
+        forbidden_hit = sorted(selected_eps & FORBIDDEN_EPISODE_IDS)
+        if forbidden_hit:
+            raise ForbiddenEpisodeError(
+                f"Forbidden local-only episode(s) cannot be scheduled: {', '.join(forbidden_hit)}"
+            )
+    fb_sched = ensure_facebook_schedule_file(fb_schedule_path, yt_schedule_path, exports_dir)
     jobs: list[FacebookUploadJob] = []
     for ep in fb_sched.get("episodes", []):
         ep_id = ep["id"]
@@ -2908,6 +3114,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 fb_schedule_path=args.fb_schedule,
                 concurrency=1,
                 dry_run=args.dry_run,
+                yt_schedule_path=DEFAULT_SCHEDULE_PATH,
+                exports_dir=DEFAULT_EXPORTS_DIR,
             )
         )
     elif args.command == "schedule-episode":
@@ -2925,6 +3133,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 concurrency=args.concurrency,
                 max_main_concurrent=args.max_main_concurrent,
                 dry_run=args.dry_run,
+                yt_schedule_path=DEFAULT_SCHEDULE_PATH,
+                exports_dir=DEFAULT_EXPORTS_DIR,
             )
         )
     elif args.command == "schedule-queue":
@@ -2942,6 +3152,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 concurrency=args.concurrency,
                 max_main_concurrent=args.max_main_concurrent,
                 dry_run=args.dry_run,
+                yt_schedule_path=DEFAULT_SCHEDULE_PATH,
+                exports_dir=DEFAULT_EXPORTS_DIR,
             )
         )
     elif args.command == "verify-scheduled":
